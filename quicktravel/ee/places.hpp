@@ -16,6 +16,11 @@ struct Zone {
 
 inline constexpr const char *WHERE_TO = "> Where would you like to go?";
 inline constexpr const char *NOT_HERE = "You can't Quick Travel here.";
+inline constexpr const char *NO_SHOPS = "> There are no facilities in this location.";
+inline constexpr const char *TUTORIAL[] = {     // shown once, up to three lines each
+	"You can press Select to open the Map.\n(Only when the QT menu is open.)",
+	"You can press Start to open the Shops Menu.\n(Only when the QT menu is open.)",
+};
 inline constexpr const char *TOWN_MAP = "Town Map";
 inline constexpr const char *CANCEL   = "Cancel";
 

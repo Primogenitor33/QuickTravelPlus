@@ -4,3 +4,8 @@
 # true:  only places you can get to right now. Doors that ask you something first count as open.
 # false: every place of the zone you are in. If a door on the way is closed, you are taken to that door.
 hide_unreachable = false
+
+[tutorial]
+# Quick Travel+ sets this to true once it has explained the buttons. It is kept here and not in your save.
+# false: show it again.
+shown = false

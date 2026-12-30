@@ -11,6 +11,8 @@ static constexpr Message messages[] = {
 	{ "No_QT", 0, { { TEXT_BOX, "You can't Quick Travel here.", TEXT_WAIT } } },
 	{ "Same", 0, { { TEXT_BOX, "> You are already there.", TEXT_WAIT } } },
 	{ "No_Facilities", 0, { { TEXT_BOX, "> There are no facilities in this location.", TEXT_WAIT } } },
+	{ "QT_TUTORIAL", 0, { { TEXT_BOX, "You can press Select to open the Map.\n(Only when the QT menu is open.)", TEXT_WAIT },
+	                      { TEXT_BOX, "You can press Start to open the Shops Menu.\n(Only when the QT menu is open.)", TEXT_WAIT } }, 2, true },
 	{ "Dorm", 9, { { TEXT_OPTION, "Your Room" }, { TEXT_OPTION, "Dorm Entrance" }, { TEXT_OPTION, "1st Floor, Lounge" }, { TEXT_OPTION, "2nd Floor, Hallway" },
 	               { TEXT_OPTION, "3rd Floor, Hallway" }, { TEXT_OPTION, "4th Floor, Hallway" }, { TEXT_OPTION, "Meeting Room" }, { TEXT_OPTION, "Town Map" }, { TEXT_BOX, "Cancel" } } },
 	{ "SELDormEntrance", 3, { { TEXT_OPTION, "1st Floor, Lounge" }, { TEXT_OPTION, "Town Map" }, { TEXT_BOX, "Cancel" } } },

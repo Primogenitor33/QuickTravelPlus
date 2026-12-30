@@ -20,6 +20,9 @@ IRXME_EE_ADDRESS(0x00A60000)                                 // where quicktrave
 // From main.cpp: the setting, and memory for our own stack
 IRXME_SHARED(int, hide_unreachable);
 IRXME_SHARED(u32, stack_end);
+IRXME_SHARED(int, tutorial_due);
+// main.cpp hooks this and writes to the settings file. Not a flag in the game's memory: that would end up in the save.
+IRXME_EXPORT __attribute__((noinline, noclone)) void tutorial_shown() { asm volatile("nop\n nop\n nop\n nop"); }
 
 // ---- the game --------------------------------------------------------------------------------
 constexpr u32 PRESSED      = 0x007E09BE;           // u16, the first controller
@@ -46,7 +49,7 @@ IRXME_ORIGINAL(u32, start_script, int, u32, int);
 IRXME_ORIGINAL(void, read_pads);
 
 // ---- texts ------------------------------------------------------------------------------------
-enum : int { T_WHERE_TO, T_NOT_HERE, T_MENU, T_TITLES };       // T_TITLES: one for each place, in their order
+enum : int { T_WHERE_TO, T_NOT_HERE, T_NO_SHOPS, T_TUTORIAL, T_MENU, T_TITLES };       // T_TITLES: one for each place, in their order
 constexpr const Zone &zone = dorm;
 struct Texts { script_file::Message list[T_TITLES + zone.count]{}; };
 static consteval int options() { int n = 2; for (int i = 0; i < zone.count; i++) n += zone.places[i].option != nullptr; return n; }
@@ -55,6 +58,8 @@ static consteval Texts all_texts()
 	Texts t;
 	t.list[T_WHERE_TO] = { "where_to", 0, { { TEXT_BOX, WHERE_TO } } };
 	t.list[T_NOT_HERE] = { "not_here", 0, { { TEXT_BOX, NOT_HERE, TEXT_WAIT } } };
+	t.list[T_NO_SHOPS] = { "no_shops", 0, { { TEXT_BOX, NO_SHOPS, TEXT_WAIT } } };
+	t.list[T_TUTORIAL] = { "tutorial", 0, { { TEXT_BOX, TUTORIAL[0], TEXT_WAIT }, { TEXT_BOX, TUTORIAL[1], TEXT_WAIT } }, 2, true };
 	script_file::Message &menu = t.list[T_MENU];
 	menu = { "menu", options(), {} };
 	int n = 0;
@@ -303,7 +308,8 @@ static void go(int goal)
 static void say(int text) { run(OPEN_MSG_WIN); run(MSG, text); run(CLOSE_MSG_WIN); }
 static void menu()
 {
-	constexpr int CANCELLED = 99;
+	constexpr int CANCELLED = 99, SELECT = 30, START = 31;
+	if (tutorial_due) { run(MSG_HELP, (int)T_TUTORIAL); tutorial_due = 0; tutorial_shown(); }
 	const int here = run(FIELD_MINOR);
 	int hidden = 0, title = -1, option = 0;
 	for (int i = 0; i < zone.count; i++) {
@@ -319,12 +325,15 @@ static void menu()
 	run(0xB7, 0);
 	if (title >= 0) run(0x11C, 12, title);
 	run(SEL_CHK_PAD, 6, CANCELLED);                          // Circle closes it
+	run(SEL_CHK_PAD, 8, SELECT);
+	run(SEL_CHK_PAD, 11, START);
 	if (hidden) run(SET_MASK, hidden);
 	const int taken = run(SEL, (int)T_MENU);
 	run(5);
 	run(CLOSE_MSG_WIN);
 	print("[qt] option %d, hidden %x\n", taken, hidden);
-	if (taken == town_map) return say(T_NOT_HERE);           // comes later
+	if (taken == START) return say(T_NO_SHOPS);
+	if (taken == town_map || taken == SELECT) return say(T_NOT_HERE);           // comes later
 	option = 0;
 	for (int i = 0; i < zone.count; i++) if (zone.places[i].option && option++ == taken) return go(zone.places[i].room);
 }

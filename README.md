@@ -39,6 +39,12 @@ Remove `FIELD.BF` and `LMAP.BF` of the old version from `DATA/FIELD/SCRIPT`. `te
 - `false`: every place of the zone you are in. If a door on the way is closed, you are taken to that door.
 - `true`: only places you can get to right now. Doors that ask you something first count as open.
 
+    [tutorial]
+    shown = false
+
+Quick Travel+ sets this to `true` once it has explained the buttons. The old version used a flag in the save for that. This one adds
+nothing of its own to your save: the only flags it changes are those the game's doors change themselves.
+
 ## Build
 
 With the PS2-IRX-ME toolchain, in its repository:

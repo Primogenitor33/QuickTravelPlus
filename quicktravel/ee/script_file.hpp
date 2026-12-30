@@ -14,7 +14,13 @@ namespace script_file {
 
 struct Text { const char *before = "", *one = "", *middle = "", *two = "", *after = ""; };
 constexpr int MOST = 24;                            // options of a menu
-struct Message { const char *name; int options; Text text[MOST]; };      // options: 0 for a message
+struct Message {
+	const char *name;
+	int options;                                // of a menu. 0: a message
+	Text text[MOST];                            // the options, or the pages of the message
+	int pages = 1;
+	bool help = false;                          // in the big box that the game uses for explanations
+};
 
 void the_file_is_larger_than_SIZE();                // no constant expression, so the compiler complains
 
@@ -29,7 +35,13 @@ template <int SIZE> struct File {
 	constexpr void align() { while (size % 4) byte(0); }
 	constexpr int string(const char *s) { int n = 0; for (; *s; n++) byte(*s++); return n; }
 	constexpr void name(const char *s) { for (int n = string(s); n < 24; n++) byte(0); }
-	constexpr void text(const Text &t) { string(t.before); string(t.one); string(t.middle); string(t.two); string(t.after); byte(0); }
+	constexpr void text(const Text &t, bool help)
+	{
+		string(t.before);
+		constexpr int BOX[] = { 0xF3, 0x42, 0, 0, 0, 0, 0xF3, 0x43, 0, 0, 1, 1 };
+		if (help) for (int b : BOX) byte(b);
+		string(t.one); string(t.middle); string(t.two); string(t.after);
+	}
 
 	template <int N> constexpr File(int function, const Message (&messages)[N]) : data{}
 	{
@@ -52,16 +64,20 @@ template <int SIZE> struct File {
 		pointers[count++] = size - TABLE; word(0); word(0); word(0); word(0);      // names of speakers: none
 		for (int i = 0; i < N; i++) {
 			const Message &m = messages[i];
-			const int texts = m.options ? m.options : 1;
+			const int texts = m.options ? m.options : m.pages;
 			put(TABLE + 8 * i + 4, size - TABLE);
 			name(m.name);
-			if (m.options) { half(0); half(m.options); word(0); } else { half(1); half(0xFFFF); }
+			if (m.options) { half(0); half(m.options); word(0); } else { half(m.pages); half(0xFFFF); }
 			const int offsets = size;
 			for (int t = 0; t < texts; t++) { pointers[count++] = size - TABLE; word(0); }
 			const int bytes = size;
 			word(0);
-			for (int t = 0; t < texts; t++) { put(offsets + 4 * t, size - TABLE); text(m.text[t]); }
-			if (m.options) byte(0);
+			for (int t = 0; t < texts; t++) { 
+				put(offsets + 4 * t, size - TABLE);
+				text(m.text[t], m.help);
+				if (m.options) byte(0);
+			}
+			byte(0);
 			put(bytes, size - bytes - 4);
 			align();
 		}
