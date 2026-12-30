@@ -1,0 +1,23 @@
+# Quick Travel+ as a main RAM plugin (prototype)
+
+Quick Travel+ without replaced script files: no custom `FIELD.BF` or `LMAP.BF`. It runs on
+[PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me). **Only the dorm has a menu so far**, and "Town Map" in it does nothing yet.
+The full mod is still the one in `DATA/`.
+
+## Who decides where you can go
+
+The game does. Instead of our own `Chk_Access` checks, the plugin reads the game's script for each door on the way.
+A door that would just let you through is passed. At the first one that has something to say, you are put at that door and
+the game runs its script there. If you answer yes and get through, the trip goes on.
+
+## Building
+
+    python3 script/build.py PATH_TO/AtlusScriptCompiler      # texts, from the .msg files in DATA/
+    ./irxme plugin PATH_TO/ram --game p3fes --out OUT        # in the PS2-IRX-ME repository
+
+`ee/routes_dorm.hpp` is a list of the doors (rooms, entries, script names). `script/routes.py` makes it from the game's own files.
+
+## Using it
+
+Next to the game: `irxme/p3fes/` with `hostfs.irx`, `quicktravel.irx` (Square everywhere, scrolling menus) and the plugin, each listed in
+`plugins.txt`, and `DATA/FACILITY` from this repository. Remove `FIELD.BF` and `LMAP.BF` from `DATA/FIELD/SCRIPT` if they are there.
