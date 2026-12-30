@@ -19,10 +19,17 @@ the game runs its script there. If you answer yes and get through, the trip goes
 
 ## Building
 
-    python3 script/build.py PATH_TO/AtlusScriptCompiler      # texts, from QuickTravel.msg
-    ./irxme plugin PATH_TO/ram --game p3fes --out OUT        # in the PS2-IRX-ME repository
+In this folder, with a C++23 compiler:
 
-`ee/routes_dorm.hpp` is a list of the doors (rooms, entries, script names). `script/routes.py` makes it from the game's own files.
+    mkdir -p obj
+    g++ -std=c++23 -O2 tools/texts.cpp -o obj/texts
+    obj/texts PATH_TO/AtlusScriptCompiler                    # texts, from QuickTravel.msg
+
+Then in the PS2-IRX-ME repository:
+
+    ./irxme plugin PATH_TO/ram --game p3fes --out OUT
+
+`ee/routes_dorm.hpp` is a list of the doors (rooms, entries, script names). `tools/routes.cpp` makes it from the game's own files.
 
 ## Using it
 

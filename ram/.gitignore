@@ -1,3 +1,3 @@
-# made by script/build.py
-script/texts.*
+# made by tools/texts.cpp
+obj/
 ee/texts.*
