@@ -1,25 +1,27 @@
-// Quick Travel+ as one plugin in main RAM, without replaced script files. First step: the dorm.
-//
-//   quicktravelplus.ram          together with quicktravel.irx (Square everywhere, scrolling menus)
+// Quick Travel+ without replaced script files. First step: the dorm.
 //
 // How it works: when Square is pressed in a place we know, the game starts the script "field_order_party". A tiny
-// script of ours takes its place (texts.bf). It has the texts, and calls one function: step() below. That runs
-// the menu, waiting where a script would wait, and calls the game's own script functions.
+// script of ours takes its place (texts, below). It calls one function: step(). That runs the menu, waiting where a
+// script would wait, and calls the game's own script functions.
 //
 // Whether you may go somewhere is decided by the game. Every door has a script, the script of the area is in memory
-// anyway. For a way with several doors we read each one's script without running it (Door_check). A door that would
+// anyway. For a way with several doors we read each one's script without running it (door_check). A door that would
 // just let you through is passed in the background. At the first one that has something to say you get off: we take
 // you to that door, and the game runs its script there as if you had walked up to it. If it lets you
 // through after a question, the way goes on.
-//#define QT_TEST                                             // a jump to any place, for tests
-#include <irxme_ram.hpp>
-#include "texts.hpp"
+#include <irxme_ee.hpp>
+#include "places.hpp"
+#include "script_file.hpp"
 #include "routes_dorm.hpp"
 using namespace irxme;
 
+IRXME_EE_ADDRESS(0x00A60000)                                 // where quicktravel.irx has always been
+
+// From main.cpp: the setting, and memory for our own stack
+IRXME_SHARED(int, hide_unreachable);
+IRXME_SHARED(u32, stack_end);
+
 // ---- the game --------------------------------------------------------------------------------
-constexpr u32 START_SCRIPT = 0x0035BB40;           // (priority, script file, procedure) -> task
-constexpr u32 READ_PADS    = 0x00103580;           // per frame
 constexpr u32 PRESSED      = 0x007E09BE;           // u16, the first controller
 constexpr u32 FIELD_SCRIPT = 0x007CE228;           // the file FIELD.BF
 constexpr u32 CURRENT      = 0x007CE5A8;           // the script whose function is running
@@ -31,14 +33,40 @@ enum : int { MSG, OPEN_MSG_WIN, CLOSE_MSG_WIN, SEL, SET_MASK = 6, BIT_CHK, BIT_O
 	CALL_FIELD = 0x21, FIELD_MAJOR, FIELD_MINOR, MSG_HELP = 0x26, SEL_CHK_PAD = 0x28, CALL_MAP = 0x77, FADE_SYNC = 0x7F, MONTH, DAY, WEEKDAY, TIME_OF_DAY,
 	TIME_SPAN, DOOR_MOVES = 0x89, SAVE_PLACE = 0xBC, PLACE_1 = 0xBE, PLACE_2 = 0xBF, SOUND = 0x168 };
 struct Script { char name[24]; int at, depth; s8 type[27], result_type; int value[27], result; u32 file, procedures, _b4, labels, code; };
+static_assert(FUNCTIONS + 8 * STEP == 0x007B9428);
 static_assert(__builtin_offsetof(Script, result) == 0xA8 && __builtin_offsetof(Script, code) == 0xBC);
 struct Named { char name[24]; int at, _; };                 // a procedure or a label
+#ifdef QT_TEST
+IRXME_FUNCTION(int, log, 0x00541760, const char *, ...);
+#define print(...) log(__VA_ARGS__)
+#else
+#define print(...) ((void)0)
+#endif
 IRXME_ORIGINAL(u32, start_script, int, u32, int);
 IRXME_ORIGINAL(void, read_pads);
 
-alignas(64) static u8 texts[] = {
-#embed "texts.bf"
-};
+// ---- texts ------------------------------------------------------------------------------------
+enum : int { T_WHERE_TO, T_NOT_HERE, T_MENU, T_TITLES };       // T_TITLES: one for each place, in their order
+constexpr const Zone &zone = dorm;
+struct Texts { script_file::Message list[T_TITLES + zone.count]{}; };
+static consteval int options() { int n = 2; for (int i = 0; i < zone.count; i++) n += zone.places[i].option != nullptr; return n; }
+static consteval Texts all_texts()
+{
+	Texts t;
+	t.list[T_WHERE_TO] = { "where_to", 0, { { TEXT_BOX, WHERE_TO } } };
+	t.list[T_NOT_HERE] = { "not_here", 0, { { TEXT_BOX, NOT_HERE, TEXT_WAIT } } };
+	script_file::Message &menu = t.list[T_MENU];
+	menu = { "menu", options(), {} };
+	int n = 0;
+	for (int i = 0; i < zone.count; i++) {
+		if (zone.places[i].option) menu.text[n++] = { TEXT_OPTION, zone.places[i].option };
+		t.list[T_TITLES + i] = { "title", 0, { { TEXT_BOX "  ", zone.name, "\n", zone.places[i].title, TEXT_TITLE } } };
+	}
+	menu.text[n++] = { TEXT_OPTION, TOWN_MAP };
+	menu.text[n++] = { TEXT_BOX, CANCEL };
+	return t;
+}
+static constinit script_file::File<4096> texts(STEP, all_texts().list);      // the game writes addresses into it
 static u32 area;                                             // the script file of the area we are in
 static const char *first_name(u32 file)                      // of a script file's procedures: "f007_001_init" for area 7
 {
@@ -60,7 +88,6 @@ asm(".text\n .set push\n .set noreorder\n .globl switch_to\n switch_to:\n addiu 
     " lq $fp, 128($sp)\n lq $ra, 144($sp)\n lq $gp, 160($sp)\n lwc1 $f20, 176($sp)\n lwc1 $f21, 180($sp)\n lwc1 $f22, 184($sp)\n lwc1 $f23, 188($sp)\n"
     " lwc1 $f24, 192($sp)\n lwc1 $f25, 196($sp)\n lwc1 $f26, 200($sp)\n lwc1 $f27, 204($sp)\n lwc1 $f28, 208($sp)\n lwc1 $f29, 212($sp)\n lwc1 $f30, 216($sp)\n lwc1 $f31, 220($sp)\n"
     " jr $ra\n addiu $sp, $sp, 224\n .set pop\n");
-alignas(64) static u8 stack[16384];
 static u32 game_side, our_side;
 static Script *owner;                                        // the script our flow belongs to
 static bool finished;
@@ -89,7 +116,9 @@ static struct { short bit, on; } bits[64];                   // changed on the w
 static int n_bits, n_kept;
 static int room_now;                                         // the one we imagine to be in
 static int numbers[256];
-static Result door_check(int procedure)
+// maybe: is there any way through? "answers" are what we say to its questions, one bit each: 0 the first answer,
+// 1 the second. What it says doesn't matter then. SPEAKS means that something happens that we can't foresee.
+static Result door_check(int procedure, bool maybe = false, int answers = 0)
 {
 	const u32 *part = reinterpret_cast<u32 *>(area + 32);      // {kind, size, count, offset} each
 	const Named *procedures = reinterpret_cast<Named *>(area + part[3]), *labels = reinterpret_cast<Named *>(area + part[7]);
@@ -151,6 +180,11 @@ static Result door_check(int procedure)
 			case WAIT: case SAVE_PLACE: pop(); [[fallthrough]];
 			case FADE_SYNC: case PLACE_1: case PLACE_2: break;
 			case SOUND: pop(); pop(); break;
+			case MSG: case MSG_HELP: case SEL: case OPEN_MSG_WIN: case CLOSE_MSG_WIN:
+				if (!maybe) return { SPEAKS, 0, 0, 0 };
+				if (n == MSG || n == MSG_HELP || n == SEL) pop();
+				if (n == SEL) { returned = answers & 1; answers >>= 1; }
+				break;
 			case DOOR_MOVES: for (int i = 0; i < 5; i++) pop(); break;
 			case CALL_FIELD: { Result r{ OPEN, pop(), pop(), pop() }; pop(); return r; }
 			// these only tell something
@@ -173,7 +207,7 @@ static Result door_check(int procedure)
 }
 
 // ---- the way -----------------------------------------------------------------------------------
-constexpr int HERE = 7, OUTSIDE = 9;
+constexpr int HERE = zone.area;
 static int procedure_of(const char *name)
 {
 	const u32 *part = reinterpret_cast<u32 *>(area + 32);
@@ -195,6 +229,31 @@ static int next_room(int from, int to)
 	int best = -1;
 	for (auto &d : doors) if (!elsewhere[&d - doors] && d.from == from && d.to_area == HERE && distance[d.to] < 99 && (best < 0 || distance[d.to] < distance[best])) best = d.to;
 	return best;
+}
+// Could one get there, if one gives the right answers?
+static bool reachable(int goal)
+{
+	const int here = IRXME_VARIABLE(int, 0x0095AFC4);
+	room_now = here;
+	n_bits = 0;
+	for (u8 &e : elsewhere) e = 0;
+	while (room_now != goal) {
+		const int next = next_room(room_now, goal);
+		if (next < 0) return false;
+		bool through = false;
+		for (auto &d : doors) if (!through && d.from == room_now && d.to_area == HERE && d.to == next && !elsewhere[&d - doors]) {
+			const int p = procedure_of(d.script), before = n_bits;
+			for (int answers = 0; p >= 0 && answers < 4 && !through; answers++) {
+				n_bits = before;
+				const Result r = door_check(p, true, answers);
+				if (r.answer == SPEAKS) return true;
+				through = r.answer == OPEN && r.area == HERE && r.room == next;
+			}
+			if (!through) { n_bits = before; elsewhere[&d - doors] = 1; }
+		}
+		if (through) room_now = next;
+	}
+	return true;
 }
 static struct { int goal, room, to; const char *door; enum { NONE, AT_DOOR, ASKED, THROUGH, STAYED } state; int quiet; } way;
 
@@ -244,28 +303,34 @@ static void go(int goal)
 static void say(int text) { run(OPEN_MSG_WIN); run(MSG, text); run(CLOSE_MSG_WIN); }
 static void menu()
 {
-	constexpr int CANCELLED = 99, NOT_LISTED = 200;
-	static const struct { s8 room; u8 option; short title; } places[] = { { 1, 0, T_DormRoom }, { 9, 1, T_DormEntrance }, { 2, 2, T_DormLobby }, { 3, 3, T_DormFloorTwo },
-		{ 4, 4, T_DormFloorThree }, { 5, 5, T_DormFloorFour }, { 6, 6, T_DormMeetingRoom }, { 7, NOT_LISTED, T_DormFloorFive }, { 14, NOT_LISTED, T_DormShinjiRoom }, { 15, NOT_LISTED, T_DormEmptyRoom } };
+	constexpr int CANCELLED = 99;
 	const int here = run(FIELD_MINOR);
-	int mask = 0, title = -1;
-	for (auto &p : places) if (p.room == here) { title = p.title; if (p.option < 32) mask = 1 << p.option; }
+	int hidden = 0, title = -1, option = 0;
+	for (int i = 0; i < zone.count; i++) {
+		const Place &p = zone.places[i];
+		if (p.room == here) title = T_TITLES + i;
+		if (!p.option) continue;
+		if (p.room == here || (hide_unreachable && !reachable(p.room))) hidden |= 1 << option;
+		option++;
+	}
+	const int town_map = option;
 	run(OPEN_MSG_WIN);
-	run(MSG, (int)T_Choose);
+	run(MSG, (int)T_WHERE_TO);
 	run(0xB7, 0);
 	if (title >= 0) run(0x11C, 12, title);
-	run(SEL_CHK_PAD, 6, CANCELLED);                                // Circle closes it
-	if (mask) run(SET_MASK, mask);
-	const int taken = run(SEL, (int)T_Dorm);
+	run(SEL_CHK_PAD, 6, CANCELLED);                          // Circle closes it
+	if (hidden) run(SET_MASK, hidden);
+	const int taken = run(SEL, (int)T_MENU);
 	run(5);
 	run(CLOSE_MSG_WIN);
-	print("[qt] option %d\n", taken);
-	for (auto &p : places) if (p.option == taken) return go(p.room);
-	if (taken == 7) say(T_No_QT);                            // the town map comes later
+	print("[qt] option %d, hidden %x\n", taken, hidden);
+	if (taken == town_map) return say(T_NOT_HERE);           // comes later
+	option = 0;
+	for (int i = 0; i < zone.count; i++) if (zone.places[i].option && option++ == taken) return go(zone.places[i].room);
 }
 
 #ifdef QT_TEST
-static volatile u32 jump;                                   // tests write a place here: area << 8 | room
+IRXME_SHARED(u32, jump);                                   // tests write a place here: area << 8 | room
 #endif
 
 // ---- in between ----------------------------------------------------------------------------------
@@ -286,7 +351,7 @@ static int step()                                            // the function QT_
 	if (s != owner) {
 		owner = s;
 		finished = false;
-		our_side = reinterpret_cast<u32>(stack + sizeof(stack) - 256);
+		our_side = stack_end - 256;
 		for (int i = 0; i < 56; i++) reinterpret_cast<u32 *>(our_side)[i] = 0;
 		reinterpret_cast<u32 *>(our_side)[36] = reinterpret_cast<u32>(flow_begins);
 		u32 gp; asm("move %0, $gp" : "=r"(gp));
@@ -298,11 +363,11 @@ static int step()                                            // the function QT_
 	owner = nullptr;
 	return 1;
 }
-static u32 my_start_script(int priority, u32 file, int procedure)
+IRXME_EXPORT u32 my_start_script(int priority, u32 file, int procedure)
 {
 	if (file != area && starts(first_name(file), "f0")) { area = file; print("[qt] area script %x: %s\n", file, first_name(file)); }
 #ifdef QT_TEST
-	if (jump && file == IRXME_VARIABLE(u32, FIELD_SCRIPT)) return start_script(priority, reinterpret_cast<u32>(texts), 0);
+	if (jump && file == IRXME_VARIABLE(u32, FIELD_SCRIPT)) return start_script(priority, reinterpret_cast<u32>(texts.data), 0);
 #endif
 	if (file == IRXME_VARIABLE(u32, FIELD_SCRIPT) && procedure == 2 && IRXME_VARIABLE(int, 0x0095AFC0) == HERE && starts(first_name(area), "f007")) {
 		const int room = IRXME_VARIABLE(int, 0x0095AFC4);
@@ -313,13 +378,13 @@ static u32 my_start_script(int priority, u32 file, int procedure)
 		}
 		// The player is in control again after the door had its say. In the next room: go on. Still here: it was a no.
 		if (way.state != way.NONE) way.state = way.state == way.ASKED && room == way.to ? way.THROUGH : way.STAYED;
-		return start_script(priority, reinterpret_cast<u32>(texts), 0);
+		return start_script(priority, reinterpret_cast<u32>(texts.data), 0);
 	}
 	return start_script(priority, file, procedure);
 }
 // The field only starts its script for Square when the player is in control, and makes everybody stand still then.
 // So that is what we wait for: we press it for them.
-static void my_read_pads()
+IRXME_EXPORT void my_read_pads()
 {
 	read_pads();
 	if (way.state != way.AT_DOOR && way.state != way.ASKED) return;
@@ -328,15 +393,6 @@ static void my_read_pads()
 	else if (way.quiet > 5 && way.quiet % 4 == 0) IRXME_VARIABLE(u16, PRESSED) |= SQUARE;
 }
 
-IRXME_RAM_PLUGIN("quicktravelplus")
-{
-	if (IRXME_VARIABLE(u32, FUNCTIONS + 8 * STEP)) { print("[qt] script function %x is taken\n", STEP); return; }
-	IRXME_VARIABLE(u32, FUNCTIONS + 8 * STEP) = reinterpret_cast<u32>(step);
-	IRXME_VARIABLE(int, FUNCTIONS + 8 * STEP + 4) = 0;
-	hook(START_SCRIPT, my_start_script, start_script_slot);
-	hook(READ_PADS, my_read_pads, read_pads_slot);
-#ifdef QT_TEST
-	print("[qt] jump at %x\n", (u32)&jump);
-#endif
-	print("[qt] ready, %d doors\n", (int)(sizeof(doors) / sizeof(*doors)));
-}
+// The script function we use, one that the game doesn't have.
+IRXME_REPLACE(007b9428, int (*)(), step);
+IRXME_REPLACE(007b942c, int, 0);
