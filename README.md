@@ -60,6 +60,15 @@ In the game: **Config** in the camp menu or the main menu, then **R1**, then Qui
   The school shop, Octopia and Rafflesia stay listed until you are in their room.
   On the town map it works too: the plugin loads the files of the area you picked for a moment to ask its doors.
 
+**Menu Style**
+- Plus: the menu of Quick Travel+. The default.
+- Portable: the names, the order and the choice of places of Persona 3 Portable's own Square menu. It leaves some places out, as P3P does, and the town map goes straight to the entrance. "Hide Unreachable Places" does nothing here. The question above the list, and what you read where P3P allows no travel, are P3P's too.
+- Portable+: the same menu, but every place in it is listed. The town map asks which room, as in Plus.
+
+In every style there is no menu in the school on the night before the Dark Hour when you have to hurry: Yukari says so instead, as in P3P.
+
+Only the menu is different, in the game's usual window. Yakushima, the bridge and The Answer have no such menu in P3P and keep the one of Plus.
+
 The buttons are explained once in each playthrough, when you first open the menu. Mod Settings remembers that, too.
 
 The old version used a flag in the save for the explanation. This one adds nothing of its own to your save: the only flags it changes

@@ -209,3 +209,82 @@ inline constexpr Zone yakushima   = { 33, "Yakushima",           yakushima_place
 inline constexpr Zone bridge      = { 37, "Moonlight Bridge",    bridge_places,      {},                {}, bridge_shops, nullptr, nullptr, 0, true };
 inline constexpr Zone answer_dorm = {  4, "Iwatodai Dorm",       answer_dorm_places, answer_dorm_doors, {}, answer_dorm_shops };
 inline constexpr Zone answer_mall = {  5, "Paulownia Mall",      answer_mall_places, {},                {}, answer_mall_shops };
+
+// ---- the menus of Persona 3 Portable -------------------------------------------------------------
+// Its names, its order, and what it shows in which room. Portable keeps to that, Portable+ always lists everything.
+struct Item {
+	const char *option;
+	int room;                                   // where it is
+	const Shop *shop = nullptr;                 // and what to use there
+	bool only_portable = false;                 // another name for a place that is in the list already
+};
+inline constexpr int TO_MAP = -1;               // as the room of an item
+struct View { int room; unsigned shown; };      // one bit for each item
+struct Portable { int area; List<Item> items; List<View> views; };
+template <class... N> constexpr unsigned only(N... n) { return ((1u << n) | ...); }
+
+// Its questions, and what one reads where it allows no travel. Only in Portable, but HURRY in every style.
+inline constexpr const char *WANT_TO  = "Where do you want to go?";
+inline constexpr const char *WILL_YOU = "Where will you go?";     // mall, Iwatodai and outside the dorm
+inline constexpr const char *TIRED[] = { "> You are tired today...", "> You should go to bed early..." };
+inline constexpr const char *HURRY = "C'mon, hurry! Before the Dark Hour\ncomes!";
+inline constexpr const char *HURRY_SPEAKER = "Yukari", *HURRY_PORTRAIT = "\xF5\x1F\x03\x01\x0D\x01\x02\x01\x02\x01";
+
+enum : int { P_DORM, P_LOUNGE, P_2F, P_3F, P_4F, P_COMMAND_ROOM, P_YOUR_ROOM, P_BED, P_DORM_MAP };
+inline constexpr Shop bed = { 1, "Bed", "bed_in", Shop::ANYWHERE };
+inline constexpr Item portable_dorm_items[] = {
+	{ "Iwatodai Dorm", 2, nullptr, true }, { "1F, Lounge", 2 }, { "2F, Hallway", 3 }, { "3F, Hallway", 4 }, { "4F, Hallway", 5 },
+	{ "Command Room", 6 }, { "Your Room", 1 }, { "Bed", 1, &bed }, { TOWN_MAP, TO_MAP },
+};
+inline constexpr View portable_dorm_views[] = {   // of 4F and the Command Room only one is shown, see portable_view()
+	{ 1, only(P_LOUNGE, P_3F, P_4F, P_COMMAND_ROOM, P_BED, P_DORM_MAP) },
+	{ 2, only(P_2F, P_3F, P_4F, P_COMMAND_ROOM, P_YOUR_ROOM, P_DORM_MAP) },
+	{ 3, only(P_LOUNGE, P_3F, P_4F, P_COMMAND_ROOM, P_YOUR_ROOM, P_DORM_MAP) },
+	{ 4, only(P_LOUNGE, P_2F, P_4F, P_COMMAND_ROOM, P_YOUR_ROOM, P_DORM_MAP) },
+	{ 5, only(P_LOUNGE, P_2F, P_3F, P_YOUR_ROOM, P_DORM_MAP) },
+	{ 6, only(P_LOUNGE, P_2F, P_3F, P_YOUR_ROOM, P_DORM_MAP) },
+	{ 9, only(P_DORM, P_DORM_MAP) },
+};
+enum : int { P_LOBBY, P_FACULTY, P_LABORATORY, P_CORRIDOR, P_GYM, P_SCHOOL_2F, P_CLASSROOM, P_ROOFTOP, P_ENTRANCEWAY, P_SCHOOL_MAP };
+inline constexpr Item portable_school_items[] = {
+	{ "1F, Main Lobby", 1 }, { "1F, Faculty Office Hallway", 7 }, { "1F, Laboratory Hallway", 11 }, { "1F, Corridor", 16 }, { "1F, Gym Hallway", 20 },
+	{ "2F, Classroom Hallway", 4 }, { "Classroom", 3 }, { "Rooftop", 5 }, { "Entranceway", 2 }, { TOWN_MAP, TO_MAP },
+};
+inline constexpr unsigned P_SCHOOL = only(P_FACULTY, P_LABORATORY, P_SCHOOL_2F, P_CLASSROOM, P_SCHOOL_MAP);
+inline constexpr View portable_school_views[] = {
+	{ 1, P_SCHOOL }, { 2, P_SCHOOL }, { 5, P_SCHOOL }, { 16, P_SCHOOL }, { 20, P_SCHOOL },
+	{ 3, P_SCHOOL & ~only(P_CLASSROOM) }, { 4, P_SCHOOL & ~only(P_SCHOOL_2F) }, { 7, P_SCHOOL & ~only(P_FACULTY) }, { 11, P_SCHOOL & ~only(P_LABORATORY) },
+};
+inline constexpr Item portable_mall_items[] = {
+	{ "Paulownia Mall", 1 }, { "Tatsumi East Police Station", 1, &mall_shops[3] }, { "Blue Beard Pharmacy", 1, &mall_shops[6] }, { "Antique Shop", 1, &mall_shops[5] },
+	{ "Back Alley", 9 }, { TOWN_MAP, TO_MAP },
+};
+inline constexpr View portable_mall_views[] = { { 1, only(4, 5) }, { 2, only(0) }, { 9, only(0, 5) } };
+inline constexpr Item portable_iwatodai_items[] = {
+	{ "Iwatodai Strip Mall", 1, nullptr, true }, { "Iwatodai Station", 2 }, { "Strip Mall, 1F", 1 }, { "Strip Mall, 2F", 7 }, { TOWN_MAP, TO_MAP },
+};
+inline constexpr View portable_iwatodai_views[] = { { 1, only(1, 3, 4) }, { 2, only(0, 4) }, { 7, only(1, 2, 4) } };
+inline constexpr Item portable_port_island_items[] = { { "Station Outskirts", 2 }, { "Tatsumi Port Island Station", 1 }, { TOWN_MAP, TO_MAP } };
+inline constexpr View portable_port_island_views[] = { { 1, only(0, 2) }, { 2, only(1, 2) } };
+inline constexpr Item portable_shrine_items[] = { { TOWN_MAP, TO_MAP } };
+inline constexpr View portable_shrine_views[] = { { 1, only(0) } };
+inline constexpr Item portable_godaigo_items[] = { { "1F Lobby", 2 }, { "2F Hallway", 3 }, { "3F Hallway", 4 } };
+inline constexpr View portable_godaigo_views[] = {
+	{ 2, only(1, 2) }, { 3, only(0, 2) }, { 4, only(0, 1) }, { 5, only(0, 1, 2) }, { 6, only(0, 1, 2) }, { 7, only(0, 1, 2) }, { 8, only(0, 1, 2) }, { 9, only(0, 1, 2) }, { 10, only(0, 1, 2) },
+};
+inline constexpr int P_TELEPORTER = 2;
+inline constexpr Item portable_tartarus_items[] = {
+	{ "Tartarus", 2, &tartarus_shops[0] }, { "Velvet Room", 2, &tartarus_shops[1] }, { "Teleporter", 2, &tartarus_shops[2] }, { "Outside", 2, &tartarus_shops[3] },
+};
+inline constexpr View portable_tartarus_views[] = { { 2, only(0, 1, 2, 3) } };
+inline constexpr Portable portables[] = {         // the other areas keep the menu of Plus
+	{  6, portable_school_items,      portable_school_views },
+	{  7, portable_dorm_items,        portable_dorm_views },
+	{  8, portable_mall_items,        portable_mall_views },
+	{  9, portable_iwatodai_items,    portable_iwatodai_views },
+	{ 10, portable_port_island_items, portable_port_island_views },
+	{ 12, portable_shrine_items,      portable_shrine_views },
+	{ 14, portable_godaigo_items,     portable_godaigo_views },
+	{ 32, portable_tartarus_items,    portable_tartarus_views },
+};
+constexpr const Portable *portable_of(const Zone &z) { for (auto &p : portables) if (p.area == z.area) return &p; return nullptr; }

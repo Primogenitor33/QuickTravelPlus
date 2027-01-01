@@ -22,8 +22,12 @@ IRXME_SHARED(u32, stack_end);                                // from main.cpp: m
 
 // Kept for each playthrough by modsettings.irx, which shows them under Config in the game, except the hidden one.
 static int hide_unreachable = 0, tutorial_seen = 0;
+enum : int { PLUS, PORTABLE, PORTABLE_PLUS };
+static int menu_style = PLUS;
+static constexpr const char *const STYLES[] = { "Plus", "Portable", "Portable+" };
 P3_SETTINGS("quicktravel", "Quick Travel+", nullptr, nullptr,
 	p3s::toggle("hide_unreachable", "Hide Unreachable Places", "Only list places you can get to right now.", hide_unreachable, 0),
+	p3s::choice("menu_style", "Menu Style", "As in P3P. Portable+ leaves nothing out.", menu_style, STYLES, 0),
 	p3s::hidden("tutorial_seen", tutorial_seen, 0, 0, 1));
 
 // ---- the game --------------------------------------------------------------------------------
@@ -56,8 +60,10 @@ IRXME_ORIGINAL(u32, start_copy, int, u32, int, int);        // priority, file, s
 IRXME_ORIGINAL(void, read_pads);
 
 // ---- texts ------------------------------------------------------------------------------------
-enum : int { T_WHERE_TO, T_NOT_HERE, T_NO_SHOPS, T_NOBODY, T_TUTORIAL, T_MENU, T_SHOPS, T_ROOMS, T_ZONE, T_TITLES };       // T_TITLES: one for each place, in their order
+enum : int { T_WHERE_TO, T_NOT_HERE, T_NO_SHOPS, T_NOBODY, T_TUTORIAL, T_MENU, T_SHOPS, T_ROOMS, T_ZONE, T_PORTABLE, T_PORTABLE_ROOMS,
+	T_WANT_TO, T_WILL_YOU, T_TIRED, T_HURRY, T_TITLES };       // T_TITLES: one for each place, in their order
 static consteval int options(const Zone &z) { int n = z.exits.count ? 2 : 1; for (auto &p : z.places) n += p.option != nullptr; return n + (z.shops_option ? 1 : z.shops.count); }
+static constexpr bool is_room(const Item &i) { return i.room != TO_MAP && !i.shop && !i.only_portable; }
 template <const Zone &Z> struct Texts { script_file::Message list[T_TITLES + Z.places.count]{}; };
 template <const Zone &Z> static consteval Texts<Z> all_texts()
 {
@@ -67,6 +73,10 @@ template <const Zone &Z> static consteval Texts<Z> all_texts()
 	t.list[T_NO_SHOPS] = { "no_shops", 0, { { TEXT_BOX, NO_SHOPS, TEXT_WAIT } } };
 	t.list[T_NOBODY] = { "nobody", 0, { { TEXT_BOX, NOBODY, TEXT_WAIT } } };
 	t.list[T_TUTORIAL] = { "tutorial", 0, { { TEXT_BOX, TUTORIAL[0], TEXT_WAIT }, { TEXT_BOX, TUTORIAL[1], TEXT_WAIT } }, 2, true };
+	t.list[T_WANT_TO] = { "want_to", 0, { { TEXT_BOX, WANT_TO } } };
+	t.list[T_WILL_YOU] = { "will_you", 0, { { TEXT_BOX, WILL_YOU } } };
+	t.list[T_TIRED] = { "tired", 0, { { TEXT_BOX, TIRED[0], TEXT_WAIT }, { TEXT_BOX, TIRED[1], TEXT_WAIT } }, 2 };
+	t.list[T_HURRY] = { "hurry", 0, { { TEXT_BOX, HURRY_PORTRAIT, HURRY, TEXT_WAIT } }, 1, false, HURRY_SPEAKER };
 	script_file::Message &menu = t.list[T_MENU];
 	menu = { "menu", options(Z), {} };
 	int n = 0, title = T_TITLES;
@@ -83,6 +93,16 @@ template <const Zone &Z> static consteval Texts<Z> all_texts()
 	shops = { "shops", Z.shops.count + 1, {} };
 	for (int i = 0; i < Z.shops.count; i++) shops.text[i] = { TEXT_OPTION, Z.shops[i].option };
 	shops.text[Z.shops.count] = { TEXT_BOX, CANCEL };
+	script_file::Message &portable = t.list[T_PORTABLE], &portable_rooms = t.list[T_PORTABLE_ROOMS];
+	portable = { "portable", 1, {} };
+	portable_rooms = { "portable_rooms", 1, {} };
+	int all = 0, places = 0;
+	if (const Portable *p = portable_of(Z)) for (auto &i : p->items) {
+		portable.text[all++] = { TEXT_OPTION, i.option };
+		if (is_room(i)) portable_rooms.text[places++] = { TEXT_OPTION, i.option };
+	}
+	portable.text[all] = portable_rooms.text[places] = { TEXT_BOX, CANCEL };
+	portable.options = all + 1; portable_rooms.options = places + 1;
 	if (Z.shops_option) menu.text[n++] = { TEXT_OPTION, Z.shops_option };
 	else for (auto &p : Z.shops) menu.text[n++] = { TEXT_OPTION, p.option };
 	if (Z.exits.count) menu.text[n++] = { TEXT_OPTION, TOWN_MAP };
@@ -536,9 +556,66 @@ static void show_title(int text)
 
 // ---- the menu ----------------------------------------------------------------------------------
 static void say(int text) { run(OPEN_MSG_WIN); run(MSG, text); run(CLOSE_MSG_WIN); }
+// What Persona 3 Portable shows in this room now. Only its own rules count, whatever "Hide Unreachable Places" says.
+static unsigned portable_view(const Portable &p, int room)
+{
+	unsigned shown = 0;
+	for (auto &v : p.views) if (v.room == room) shown = v.shown;
+	const int day = IRXME_VARIABLE(s16, TODAY);                // after April 5th
+	if (p.area == dorm.area) {
+		if (room != 9 && (day == 1 || day == 4)) return 0;                    // 4/6 and 4/9
+		const bool command_room = bit_is_on(21) && day < 330;  // March begins
+		if (room == 2 && !command_room && bit_is_on(3592)) return only(P_4F, P_DORM_MAP);
+		shown &= ~only(command_room ? P_4F : P_COMMAND_ROOM);
+	}
+	if (p.area == school.area) {
+		if (room == 2 && bit_is_on(3119)) return only(P_LOBBY, P_SCHOOL_MAP);
+		if (day == 2 && room == 1) return only(P_FACULTY);     // 4/7
+		if (day == 2 && room == 7) return only(P_LOBBY);
+	}
+	return shown;
+}
+static void portable_menu(const Portable &p)
+{
+	constexpr int CANCELLED = 99, SELECT = 30;
+	const int here = run(FIELD_MINOR), outside = zone->exits.count ? exit_from(here).room : 0;
+	unsigned shown = 0;
+	if (menu_style == PORTABLE) shown = portable_view(p, here);
+	else for (auto &i : p.items) if (!i.only_portable && (i.shop || i.room != here)) shown |= 1u << (&i - p.items.first);
+	if (!shown) return say(menu_style == PORTABLE && p.area == dorm.area ? T_TIRED : T_NOT_HERE);
+	const bool will_you = p.area == mall.area || p.area == iwatodai.area || (p.area == dorm.area && here == 9);
+	for (auto &i : p.items) {
+		const int n = &i - p.items.first;
+		const bool always = i.shop == &tartarus_shops[P_TELEPORTER];       // not before it works, in P3P too
+		if (!(shown >> n & 1) || !(always || (hide_unreachable && menu_style == PORTABLE_PLUS))) continue;
+		if (i.shop ? !open_now(*i.shop) : !reachable(i.room == TO_MAP ? outside : i.room)) shown &= ~(1u << n);
+	}
+	const int hidden = ~shown & ((1u << p.items.count) - 1);
+	int title = -1;
+	for (auto &q : zone->places) if (q.room == here) title = T_TITLES + (&q - zone->places.first);
+	run(OPEN_MSG_WIN);
+	run(MSG, (int)(menu_style == PORTABLE_PLUS ? T_WHERE_TO : will_you ? T_WILL_YOU : T_WANT_TO));
+	run(0xB7, 0);
+	if (title >= 0) show_title(title);
+	run(SEL_CHK_PAD, 6, CANCELLED);
+	if (menu_style == PORTABLE_PLUS && zone->exits.count) run(SEL_CHK_PAD, 8, SELECT);
+	if (hidden) run(SET_MASK, hidden);
+	const int taken = run(SEL, (int)T_PORTABLE);
+	if (title >= 0) { navi_close(); navi_clear(); }
+	run(CLOSE_MSG_WIN);
+	print("[qt] portable: %d, hidden %x\n", taken, hidden);
+	if (taken == SELECT) return go(outside, true);
+	if (taken < 0 || taken >= p.items.count) return;
+	const Item &i = p.items[taken];
+	if (i.room == TO_MAP) go(outside, true);
+	else go(i.room, false, i.shop);
+}
 static void menu()
 {
 	constexpr int CANCELLED = 99, SELECT = 30, START = 31;
+	// The night in the school before the Dark Hour: no menu, as in P3P. Its short list at the entrance comes before that.
+	if (zone->area == school.area && bit_is_on(3680) && !(run(FIELD_MINOR) == 2 && bit_is_on(3119))) return say(T_HURRY);
+	if (menu_style != PLUS) if (const Portable *p = portable_of(*zone)) return portable_menu(*p);
 	if (zone->one_room && zone->shops.count == 1) return go(zone->shops[0].room, false, &zone->shops[0]);      // nothing to choose
 	if (!tutorial_seen) { run(MSG_HELP, (int)T_TUTORIAL); tutorial_seen = 1; }
 	const int here = run(FIELD_MINOR);
@@ -619,13 +696,14 @@ static u32 script_in_file()                                 // waits for the fil
 	}
 	return 0;
 }
+static struct { int list[24], count; } map_rooms;            // of the options there
 static int hidden_on_map(int arrival)
 {
 	const u32 script = script_in_file(), before = area;
 	if (!script) return 0;
 	area = script;
-	int hidden = 0, option = 0;
-	for (auto &p : zone->places) if (p.option) hidden |= !reachable(p.room, arrival) << option++;
+	int hidden = 0;
+	for (int i = 0; i < map_rooms.count; i++) hidden |= !reachable(map_rooms.list[i], arrival) << i;
 	area = before;
 	n_bits = 0;
 	return hidden;
@@ -672,6 +750,10 @@ static void map_menu()
 	const auto map = picked;
 	picked.file = 0;
 	instead.room = -1;
+	const Portable *const portable = menu_style == PLUS ? nullptr : portable_of(*zone);
+	map_rooms.count = 0;
+	if (portable) { for (auto &i : portable->items) if (is_room(i)) map_rooms.list[map_rooms.count++] = i.room; }
+	else for (auto &p : zone->places) if (p.option) map_rooms.list[map_rooms.count++] = p.room;
 	load_room(map.room);                                       // goes on while one chooses
 	const int hidden = hide_unreachable ? hidden_on_map(map.room) : 0;
 	run(OPEN_MSG_WIN);
@@ -680,12 +762,11 @@ static void map_menu()
 	show_title(T_ZONE);
 	run(SEL_CHK_PAD, 6, CANCELLED);
 	if (hidden) run(SET_MASK, hidden);
-	const int taken = run(SEL, (int)T_ROOMS);
+	const int taken = run(SEL, (int)(portable ? T_PORTABLE_ROOMS : T_ROOMS));
 	navi_close();
 	navi_clear();
 	run(CLOSE_MSG_WIN);
-	int option = 0, goal = -1;
-	for (auto &p : zone->places) if (p.option && option++ == taken) goal = p.room;
+	const int goal = taken >= 0 && taken < map_rooms.count ? map_rooms.list[taken] : -1;
 	print("[qt] map: %d, to room %d over %d, hidden %x\n", taken, goal, map.room, hidden);
 	way.state = way.NONE;
 	const bool straight = goal >= 0 && goal != map.room && straight_to(goal, map.room);
@@ -799,7 +880,7 @@ IRXME_EXPORT u32 my_start_script(int priority, u32 file, int procedure)
 // The town map starts the script of the place one picks.
 IRXME_EXPORT u32 my_start_copy(int priority, u32 file, int size, int procedure)
 {
-	if (procedure > 0 && same(first_name(file), "init_lmap")) {
+	if (procedure > 0 && menu_style != PORTABLE && same(first_name(file), "init_lmap")) {      // P3P goes straight to the entrance
 		const char *name = reinterpret_cast<const Named *>(file + reinterpret_cast<u32 *>(file + 32)[3])[procedure].name;
 		for (auto &k : known.list) if (k.zone->map_script && same(name, k.zone->map_script) && !(k.zone->straight_in && bit_is_on(k.zone->straight_in))) {
 			const u32 before = area;

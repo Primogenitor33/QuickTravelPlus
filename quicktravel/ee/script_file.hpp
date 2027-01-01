@@ -20,6 +20,7 @@ struct Message {
 	Text text[MOST];                            // the options, or the pages of the message
 	int pages = 1;
 	bool help = false;                          // in the big box that the game uses for explanations
+	const char *speaker = nullptr;              // who says it. Only one name in a file
 };
 
 void the_file_is_larger_than_SIZE();                // no constant expression, so the compiler complains
@@ -58,16 +59,16 @@ template <int SIZE> struct File {
 
 		// Messages: a header, a table of all messages, each message. Offsets count from the table.
 		constexpr int TABLE = MESSAGES + 32;
-		int pointers[N * (MOST + 1) + 1]{}, count = 0;    // where offsets are: the game turns them into addresses
+		int pointers[N * (MOST + 1) + 2]{}, count = 0;    // where offsets are: the game turns them into addresses
 		word(7); word(0); string("MSG1"); word(0); word(0); word(0); word(N); word(0x20000);
 		for (auto &m : messages) { word(m.options ? 1 : 0); pointers[count++] = size - TABLE; word(0); }
-		pointers[count++] = size - TABLE; word(0); word(0); word(0); word(0);      // names of speakers: none
+		pointers[count++] = size - TABLE; word(0); word(0); word(0); word(0);      // names of speakers
 		for (int i = 0; i < N; i++) {
 			const Message &m = messages[i];
 			const int texts = m.options ? m.options : m.pages;
 			put(TABLE + 8 * i + 4, size - TABLE);
 			name(m.name);
-			if (m.options) { half(0); half(m.options); word(0); } else { half(m.pages); half(0xFFFF); }
+			if (m.options) { half(0); half(m.options); word(0); } else { half(m.pages); half(m.speaker ? 0 : 0xFFFF); }
 			const int offsets = size;
 			for (int t = 0; t < texts; t++) { pointers[count++] = size - TABLE; word(0); }
 			const int bytes = size;
@@ -82,6 +83,14 @@ template <int SIZE> struct File {
 			align();
 		}
 		put(TABLE + 8 * N, size - TABLE);
+		for (auto &m : messages) if (m.speaker) {
+			put(TABLE + 8 * N + 4, 1);
+			pointers[count++] = size - TABLE;
+			word(size + 4 - TABLE);
+			string(m.speaker); byte(0);
+			align();
+			break;
+		}
 
 		// The list of those offsets as distances: one byte, or two for a long one, or a row of neighbours
 		const int list = size;
