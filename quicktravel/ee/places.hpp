@@ -19,13 +19,30 @@ struct Place {
 };
 struct Exit { int room; const char *script; };      // the game's script there that opens the town map
 struct Door { short from, to_area, to, entry; const char *script; };     // nullptr: always open
+// A shop or something else to use. The game's own script for it runs, as if one had pressed X there.
+struct Shop {
+	int room;
+	const char *option;
+	const char *script;
+	enum Where {
+		AT_DOOR,                                // the game's spot where one comes out of the shop, turned around
+		AT_SPOT,                                // a spot of the game that looks there already
+		AT_PERSON,                              // somebody in the room has the script: in front of them
+		AT_COUNTER,                             // the same, but there is a counter in between, and a spot
+		AT_PLACE,                               // the game has no spot there, so this is one of ours
+	} where;
+	int spot = 0;
+	float x = 0, y = 0, z = 0, angle = 0;       // angle 0 looks along z, 90 along x
+	constexpr bool person() const { return where == AT_PERSON || where == AT_COUNTER; }
+};
 struct Zone {
 	int area;
 	const char *name;                           // at the top, above the title of the room
 	List<Place> places;
 	List<Door> doors;
 	List<Exit> exits;                           // the first one counts unless there is one in the room; none: no town map
-	bool shops = false;                         // it has some, but there is no menu for them yet
+	List<Shop> shops;
+	const char *shops_option = nullptr;         // opens the menu of the shops, as Start does; nullptr: they are in the first menu
 };
 #include "routes_dorm.hpp"
 #include "routes_school.hpp"
@@ -37,6 +54,7 @@ struct Zone {
 inline constexpr const char *WHERE_TO = "> Where would you like to go?";
 inline constexpr const char *NOT_HERE = "You can't Quick Travel here.";
 inline constexpr const char *NO_SHOPS = "> There are no facilities in this location.";
+inline constexpr const char *NOBODY   = "> Nobody is there right now.";
 inline constexpr const char *TUTORIAL[] = {     // shown once, up to three lines each
 	"You can press Select to open the Map.\n(Only when the QT menu is open.)",
 	"You can press Start to open the Shops Menu.\n(Only when the QT menu is open.)",
@@ -106,10 +124,38 @@ inline constexpr Place godaigo_places[] = {
 	{ 10, nullptr,                     "Men's Room" },
 };
 
+inline constexpr Shop school_shops[] = { { 1, "Shop", "npc_company", Shop::AT_COUNTER, 5 } };
+inline constexpr Shop mall_shops[] = {
+	{ 9, "Velvet Room",         "into_velvet_room", Shop::AT_DOOR, 1 },
+	{ 1, "Chagall Cafe",        "coffee_shop",      Shop::AT_DOOR, 4 },
+	{ 1, "Be blue V",           "accessory_shop",   Shop::AT_DOOR, 5 },
+	{ 1, "Police Station",      "police_box",       Shop::AT_DOOR, 6 },
+	{ 1, "Mandragora",          "karaoke_shop",     Shop::AT_DOOR, 8 },
+	{ 1, "Shinshoudo Antiques", "antique_shop",     Shop::AT_DOOR, 9 },
+	{ 1, "Aohige Pharmacy",     "drugstore",        Shop::AT_DOOR, 10 },
+	{ 1, "Crane Game",          "ufo_catcher",      Shop::AT_PLACE, 0, 1216, 3, -48, 108 },
+	{ 1, "Game Panic",          "game_center",      Shop::AT_DOOR, 12 },
+};
+inline constexpr Shop iwatodai_shops[] = {
+	{ 1, "Wild-Duck Burger",    "burger_shop",  Shop::AT_DOOR, 5 },
+	{ 7, "Wakatsu Restaurant",  "restaurant",   Shop::AT_DOOR, 2 },
+	{ 7, "Hagakure",            "ramen_shop",   Shop::AT_DOOR, 3 },
+	{ 1, "Octopia",             "SCR_TAKOYAKI", Shop::AT_COUNTER, 6 },
+};
+inline constexpr Shop port_island_shops[] = {
+	{ 1, "Rafflesia",           "SCR_SHOP_NPC000", Shop::AT_PERSON },
+	{ 1, "Screen Shot",         "movie_theater",   Shop::AT_DOOR, 2 },
+};
+inline constexpr Shop shrine_shops[] = {
+	{ 1, "Offertory Box",              "money_offering",  Shop::AT_SPOT, 1 },
+	{ 1, "Draw Fortune",               "fortune_slip",    Shop::AT_PLACE, 0, 690, 3, 560, 90 },
+	{ 1, "Inari Sushi Prayer Shrine",  "god_of_harvests", Shop::AT_PLACE, 0, 700, 3, -640, 130 },
+};
+
 inline constexpr Zone dorm        = {  7, "Iwatodai Dorm",       dorm_places,        dorm_doors,        dorm_exits };
-inline constexpr Zone school      = {  6, "Gekkoukan High",      school_places,      school_doors,      school_exits, true };
-inline constexpr Zone mall        = {  8, "Paulownia Mall",      mall_places,        mall_doors,        mall_exits, true };
-inline constexpr Zone iwatodai    = {  9, "Iwatodai Station",    iwatodai_places,    iwatodai_doors,    iwatodai_exits, true };
-inline constexpr Zone port_island = { 10, "Port Island Station", port_island_places, port_island_doors, port_island_exits, true };
-inline constexpr Zone shrine      = { 12, "Naganaki Shrine",     shrine_places,      {},                shrine_exits, true };
+inline constexpr Zone school      = {  6, "Gekkoukan High",      school_places,      school_doors,      school_exits, school_shops, "Shop" };
+inline constexpr Zone mall        = {  8, "Paulownia Mall",      mall_places,        mall_doors,        mall_exits, mall_shops, "Facilities" };
+inline constexpr Zone iwatodai    = {  9, "Iwatodai Station",    iwatodai_places,    iwatodai_doors,    iwatodai_exits, iwatodai_shops, "Shops" };
+inline constexpr Zone port_island = { 10, "Port Island Station", port_island_places, port_island_doors, port_island_exits, port_island_shops, "Shops" };
+inline constexpr Zone shrine      = { 12, "Naganaki Shrine",     shrine_places,      {},                shrine_exits, shrine_shops };
 inline constexpr Zone godaigo     = { 14, "Godaigo",             godaigo_places,     godaigo_doors,     {} };
