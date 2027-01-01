@@ -420,13 +420,11 @@ template <int N> struct Scene {
 
 static void watch_scenes() { Scene<0x76>::watch(); Scene<0x191>::watch(); Scene<0xD6>::watch(); }
 
-// map: from there on to the town map. shop: and use that, there.
-static void go(int goal, bool map = false, const Shop *shop = nullptr)
+// From room_now as far as the doors let us through, without loading anything. Then room_now is the room to load, way.state says
+// what is to do there, and the answer is the entry.
+static int walk(int goal, bool map = false, const Shop *shop = nullptr)
 {
-	room_now = run(FIELD_MINOR);
-	const int start = room_now;
 	int entry = 0;
-	bool again = false;
 	n_bits = n_kept = 0;
 	way.state = way.NONE;
 	way.area = zone->area;
@@ -466,6 +464,15 @@ static void go(int goal, bool map = false, const Shop *shop = nullptr)
 			break;
 		}
 	}
+	return entry;
+}
+// map: from there on to the town map. shop: and use that, there.
+static void go(int goal, bool map = false, const Shop *shop = nullptr)
+{
+	room_now = run(FIELD_MINOR);
+	const int start = room_now;
+	bool again = false;
+	int entry = walk(goal, map, shop);
 	if (way.state == way.NONE && room_now != goal) return;
 	if (way.state == way.NONE && map) {
 		const char *const script = exit_from(goal).script;
@@ -591,38 +598,81 @@ static struct { u32 file; int size, procedure, room; } picked;      // room: whe
 IRXME_FUNCTION(u32, load_file, 0x00100D80, const char *, int);
 IRXME_FUNCTION(int, is_loaded, 0x001016B0, u32);
 IRXME_FUNCTION(int, free_file, 0x00100EC0, u32);
-static int hidden_on_map(int arrival)
+static struct { u32 handle; int frames; } room_file;
+static void load_room(int room)
 {
 	const int a = zone->area;
-	const char name[] = { 'f', 'i', 'e', 'l', 'd', '/', 'p', 'a', 'c', 'k', '/', 'f', '0', char('0' + a / 10), char('0' + a % 10), '_', '0', char('0' + arrival / 10), char('0' + arrival % 10), '.', 'p', 'a', 'c', 0 };
-	const u32 file = load_file(name, 0);
-	for (int frames = 0; !is_loaded(file) && frames < 600; frames++) wait();
-	int hidden = 0;
-	if (is_loaded(file)) {
-		const u32 data = IRXME_VARIABLE(u32, file + 272), size = IRXME_VARIABLE(u32, file + 280), before = area;
-		u32 script = 0;
-		// Each file in it: 252 bytes for the name, its size, and itself, filled up to 64 bytes
-		for (u32 at = 0; !script && at + 256 < size && IRXME_VARIABLE(u8, data + at); at += 256 + ((IRXME_VARIABLE(u32, data + at + 252) + 63) & ~63)) {
-			const char *first = first_name(data + at + 256);
-			if (starts(first, "f0") && first[2] == '0' + a / 10 && first[3] == '0' + a % 10) script = data + at + 256;
-		}
-		print("[qt] map: %s has %d bytes, script at %x\n", name, size, script);
-		if (script) {
-			area = script;
-			int option = 0;
-			for (auto &p : zone->places) if (p.option) hidden |= !reachable(p.room, arrival) << option++;
-			area = before;
-			n_bits = 0;
-		}
+	const char name[] = { 'f', 'i', 'e', 'l', 'd', '/', 'p', 'a', 'c', 'k', '/', 'f', '0', char('0' + a / 10), char('0' + a % 10), '_', '0', char('0' + room / 10), char('0' + room % 10), '.', 'p', 'a', 'c', 0 };
+	room_file.handle = load_file(name, 0);
+	room_file.frames = 0;
+}
+static u32 script_in_file()                                 // waits for the file. 0: no script
+{
+	const u32 file = room_file.handle;
+	const int a = zone->area;
+	while (!is_loaded(file)) { if (room_file.frames++ >= 600) return 0; wait(); }
+	const u32 data = IRXME_VARIABLE(u32, file + 272), size = IRXME_VARIABLE(u32, file + 280);
+	// Each file in it: 252 bytes for the name, its size, and itself, filled up to 64 bytes
+	for (u32 at = 0; at + 256 < size && IRXME_VARIABLE(u8, data + at); at += 256 + ((IRXME_VARIABLE(u32, data + at + 252) + 63) & ~63)) {
+		const char *first = first_name(data + at + 256);
+		if (starts(first, "f0") && first[2] == '0' + a / 10 && first[3] == '0' + a % 10) return data + at + 256;
 	}
-	free_file(file);
+	return 0;
+}
+static int hidden_on_map(int arrival)
+{
+	const u32 script = script_in_file(), before = area;
+	if (!script) return 0;
+	area = script;
+	int hidden = 0, option = 0;
+	for (auto &p : zone->places) if (p.option) hidden |= !reachable(p.room, arrival) << option++;
+	area = before;
+	n_bits = 0;
 	return hidden;
+}
+
+// The map's own script does everything as always, but the room it loads in the end is the one we want.
+static struct { int area, room, entry; } instead = { 0, -1, 0 };
+static int (*call_field)();
+static int my_call_field()
+{
+	Script *s = IRXME_VARIABLE(Script *, CURRENT);
+	if (instead.room >= 0 && s->depth >= 3 && s->value[s->depth - 1] == instead.area) {      // the last one is the area, then room and entry
+		s->value[s->depth - 2] = instead.room;
+		s->value[s->depth - 3] = instead.entry;
+	}
+	instead.room = -1;
+	return call_field();
+}
+static bool straight_to(int goal, int arrival)
+{
+	const u32 script = script_in_file(), before = area;
+	if (!script) return false;
+	area = script;
+	room_now = arrival;
+	n_bits = n_kept = 0;
+	bool found = false;
+	int entry = 0;
+	if (!speaks_on_entering(arrival)) {                        // else one has to get off there
+		entry = walk(goal);
+		found = way.state != way.NONE || room_now == goal;
+	}
+	area = before;
+	print("[qt] map: straight to %d, %d, %d\n", found, room_now, entry);
+	if (!found) return false;
+	for (int i = 0; i < n_kept; i++) run(bits[i].on ? BIT_ON : BIT_OFF, (int)bits[i].bit);
+	auto &f = IRXME_VARIABLE(int (*)(), FUNCTIONS + 8 * CALL_FIELD);
+	if (f != my_call_field) { call_field = f; f = my_call_field; }
+	instead.area = zone->area; instead.room = room_now; instead.entry = entry;
+	return true;
 }
 static void map_menu()
 {
 	constexpr int CANCELLED = 99;
 	const auto map = picked;
 	picked.file = 0;
+	instead.room = -1;
+	load_room(map.room);                                       // goes on while one chooses
 	const int hidden = hide_unreachable ? hidden_on_map(map.room) : 0;
 	run(OPEN_MSG_WIN);
 	run(MSG, (int)T_WHERE_TO);
@@ -638,6 +688,8 @@ static void map_menu()
 	for (auto &p : zone->places) if (p.option && option++ == taken) goal = p.room;
 	print("[qt] map: %d, to room %d over %d, hidden %x\n", taken, goal, map.room, hidden);
 	way.state = way.NONE;
+	const bool straight = goal >= 0 && goal != map.room && straight_to(goal, map.room);
+	free_file(room_file.handle);
 	if (goal < 0) {
 		struct Task { int _[15]; const signed char *data; };
 		const int here = IRXME_VARIABLE(const Task *, 0x007CE6A4)->data[60];
@@ -647,7 +699,7 @@ static void map_menu()
 		run(0xBE);                                             // the map may close
 		return;
 	}
-	if (goal != map.room) {                                    // go on from there
+	if (goal != map.room && !straight) {          // arrive as usual, and go on from there
 		watch_scenes();
 		way.area = zone->area; way.goal = goal; way.map = false; way.shop = nullptr; way.to = map.room; way.door = nullptr; way.quiet = 0;
 		way.day = IRXME_VARIABLE(s16, TODAY);

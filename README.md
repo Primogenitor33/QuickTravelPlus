@@ -23,7 +23,8 @@ it runs, as if you had pressed X there. Nothing of the shops is in the plugin.
 On Moonlight Bridge there is nothing to choose: Square asks right away if you are ready for the battle.
 
 "Town Map" in the menu, or Select while it is open, works the same way: to the exit of the area, then to the game's own map.
-Pick a place there and a menu asks which room. You arrive at the entrance as usual and the trip goes on from there. Cancel opens the map again.
+Pick a place there and a menu asks which room. The plugin asks the doors from the entrance on, and only the
+room you picked is loaded. If something on the way has to happen first, you get off there as usual. Cancel opens the map again.
 The shrine has no menu, and neither has the school on nights when the map leads to Tartarus.
 
 ## Install
