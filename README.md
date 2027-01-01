@@ -60,7 +60,7 @@ With the PS2-IRX-ME toolchain, in its repository:
 | `ee/menu.cpp` | the menu, and what the doors say |
 | `ee/script_file.hpp` | turns the texts into the game's format while compiling |
 | `ee/routes_dorm.hpp` | the doors of the dorm. `tools/routes.cpp` makes it from the game's files |
-| `ee/patches.cpp` | scrolling menus, Navi window, Square everywhere |
+| `ee/patches.cpp` | scrolling menus, Square everywhere |
 | `ee/p3settings.hpp` | from Mod Settings, unchanged |
 | `main.cpp` | puts it all into main RAM |
 | `tests/script_file.cpp` | compares `script_file.hpp` with a file from AtlusScriptCompiler |

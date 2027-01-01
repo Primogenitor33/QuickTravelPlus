@@ -325,6 +325,27 @@ static void go(int goal, bool map = false)
 	run(CALL_FIELD, HERE, room_now, entry, 0);
 }
 
+// ---- the title at the top ------------------------------------------------------------------------
+// The game's Navi window, with a picture of ours. The game has a slot for each speaker and loads i_jmes_bNN.spr into
+// it. In a slot that has a picture already it waits for that one, shows it, and frees it when the window closes.
+struct NaviPicture { u32 flags; int speaker; u32 file; };
+struct Navi { u32 _0[7]; NaviPicture pictures[11]; };
+static_assert(sizeof(Navi) == 160);                        // what the game allocates
+IRXME_FUNCTION(u32, load_picture, 0x00112370, const char *);
+IRXME_FUNCTION(void, navi_close, 0x003C8FA0);              // the message on the screen
+IRXME_FUNCTION(void, navi_clear, 0x003C8F20);              // and those that wait
+static void show_title(int text)
+{
+	Navi *navi = IRXME_VARIABLE(Navi *, 0x007CE67C);
+	for (int i = 10; i > 0; i--) {
+		NaviPicture &p = navi->pictures[i];
+		if (p.flags || p.file) continue;                       // somebody is using it
+		p.file = load_picture("facility/i_jmes_b12.spr");
+		run(0x11C, i, text);
+		return;
+	}
+}
+
 // ---- the menu ----------------------------------------------------------------------------------
 static void say(int text) { run(OPEN_MSG_WIN); run(MSG, text); run(CLOSE_MSG_WIN); }
 static void menu()
@@ -345,13 +366,13 @@ static void menu()
 	run(OPEN_MSG_WIN);
 	run(MSG, (int)T_WHERE_TO);
 	run(0xB7, 0);
-	if (title >= 0) run(0x11C, 12, title);
+	if (title >= 0) show_title(title);
 	run(SEL_CHK_PAD, 6, CANCELLED);                          // Circle closes it
 	run(SEL_CHK_PAD, 8, SELECT);
 	run(SEL_CHK_PAD, 11, START);
 	if (hidden) run(SET_MASK, hidden);
 	const int taken = run(SEL, (int)T_MENU);
-	run(5);
+	if (title >= 0) { navi_close(); navi_clear(); }
 	run(CLOSE_MSG_WIN);
 	print("[qt] option %d, hidden %x\n", taken, hidden);
 	if (taken == START) return say(T_NO_SHOPS);

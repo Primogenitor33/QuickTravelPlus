@@ -1,23 +1,8 @@
-// The parts of Quick Travel+ 6.1 that were pnach files: scrolling menus, a larger Navi window, Square everywhere.
+// The parts of Quick Travel+ 6.1 that were pnach files: scrolling menus, Square everywhere.
 // Assembly moved here from code caves; the edits to the game itself are at the end.
 #include <irxme_ee.hpp>
 
 IRXME_CODE(R"(
-dismiss_navi:
-	addiu $29,$29,-16
-	sd $31,0($29)
-	lw $15,-18036($28)
-	lw $15,0($15)
-	lw $15,4($15)
-	addiu $4,$15,40
-	jal 0x3c9460
-	nop
-
-	ld $31,0($29)
-	addiu $29,$29,16
-	jr $31
-	nop
-
 msg_open:
 	sh $18,26($17)
 	lui   $4, %hi(msg_line_count)
@@ -296,18 +281,10 @@ IRXME_PATCH(003a7d48, " nop");
 IRXME_PATCH(003a7fd0, " addiu $5,$0,15");
 IRXME_PATCH(003a8180, " j msg_width_once\n nop");
 IRXME_PATCH(003a819c, " j msg_clamp_lines\n lh $3,26($6)");
-IRXME_PATCH(003a9434, " slti $3,$3,7");    // Fix navi message speed
 IRXME_PATCH(003ab26c, " j msg_draw_scrollbar\n nop");
 IRXME_PATCH(003b1494, " j msg_skip_to_top\n nop");
 IRXME_PATCH(003b14a0, " j msg_line_y");
 IRXME_PATCH(003b16a0, " j msg_next_line\n nop");
-IRXME_PATCH(003c8440, " slti $1,$17,80");    // Expand check
-IRXME_PATCH(003c88e8, " addiu $4,$0,1120");    // Allocate more memory for navi structure
-IRXME_PATCH(003c8908, " addiu $4,$0,84");
-
-extern "C" u32 dismiss_navi();
-IRXME_REPLACE(007b92d8, u32 (*)(), dismiss_navi);        // script function 5: closes the Navi window
-IRXME_REPLACE(007b92dc, u32, 0);
 
 // Two functions for scripts, by Tupelov: where are we? The menu doesn't need them, FlowScript mods do.
 IRXME_FUNCTION(void, script_return_int, 0x0035F060, int);
