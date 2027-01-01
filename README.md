@@ -19,31 +19,32 @@ Next to the game, with PS2-IRX-ME set up:
 | | |
 |---|---|
 | `irxme/p3fes/quicktravel.irx` | the plugin |
-| `irxme/p3fes/quicktravel.toml` | its settings |
-| `irxme/p3fes/p3toml.irx` | reads the settings. Without it or the settings file, the defaults are used |
+| `irxme/p3fes/modsettings.irx` | keeps the settings: [Mod Settings](https://github.com/Primogenitor33/p3-mod-settings-lib), with hidden settings (`6b3f1c9` or later) |
+| `irxme/p3fes/p3toml.irx` | needed by Mod Settings, 1.1 or later |
 | `DATA/FACILITY/` | the windows of the menu, loaded by `hostfs.irx` |
 
 `plugins.txt`, in this order:
 
     hostfs.irx
     p3toml.irx
+    modsettings.irx
     quicktravel.irx
 
 Remove `FIELD.BF` and `LMAP.BF` of the old version from `DATA/FIELD/SCRIPT`. `texture_override/` has optional sharper textures for PCSX2.
 
 ## Settings
 
-    [menu]
-    hide_unreachable = false
+In the game: **Config** in the camp menu or the main menu, then **R1**, then Quick Travel+. They are kept for each playthrough.
 
-- `false`: every place of the zone you are in. If a door on the way is closed, you are taken to that door.
-- `true`: only places you can get to right now. Doors that ask you something first count as open.
+**Hide Unreachable Places**
 
-    [tutorial]
-    shown = false
+- Off: every place of the zone you are in. If a door on the way is closed, you are taken to that door.
+- On: only places you can get to right now. Doors that ask you something first count as open.
 
-Quick Travel+ sets this to `true` once it has explained the buttons. The old version used a flag in the save for that. This one adds
-nothing of its own to your save: the only flags it changes are those the game's doors change themselves.
+The buttons are explained once in each playthrough, when you first open the menu. Mod Settings remembers that, too.
+
+The old version used a flag in the save for the explanation. This one adds nothing of its own to your save: the only flags it changes
+are those the game's doors change themselves.
 
 ## Build
 
@@ -58,7 +59,8 @@ With the PS2-IRX-ME toolchain, in its repository:
 | `ee/script_file.hpp` | turns the texts into the game's format while compiling |
 | `ee/routes_dorm.hpp` | the doors of the dorm. `tools/routes.cpp` makes it from the game's files |
 | `ee/patches.cpp` | scrolling menus, Navi window, Square everywhere |
-| `main.cpp` | reads the settings, puts it all into main RAM |
+| `ee/p3settings.hpp` | from Mod Settings, unchanged |
+| `main.cpp` | puts it all into main RAM |
 | `tests/script_file.cpp` | compares `script_file.hpp` with a file from AtlusScriptCompiler |
 
 `#define QT_TEST` at the top of `main.cpp` and `ee/menu.cpp` adds a log and a jump to any room, for tests.

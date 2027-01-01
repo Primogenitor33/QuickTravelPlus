@@ -13,16 +13,18 @@
 #include "places.hpp"
 #include "script_file.hpp"
 #include "routes_dorm.hpp"
+#include "p3settings.hpp"
 using namespace irxme;
 
 IRXME_EE_ADDRESS(0x00A60000)                                 // where quicktravel.irx has always been
 
-// From main.cpp: the setting, and memory for our own stack
-IRXME_SHARED(int, hide_unreachable);
-IRXME_SHARED(u32, stack_end);
-IRXME_SHARED(int, tutorial_due);
-// main.cpp hooks this and writes to the settings file. Not a flag in the game's memory: that would end up in the save.
-IRXME_EXPORT __attribute__((noinline, noclone)) void tutorial_shown() { asm volatile("nop\n nop\n nop\n nop"); }
+IRXME_SHARED(u32, stack_end);                                // from main.cpp: memory for our own stack
+
+// Kept for each playthrough by modsettings.irx, which shows them under Config in the game, except the hidden one.
+static int hide_unreachable = 0, tutorial_seen = 0;
+P3_SETTINGS("quicktravel", "Quick Travel+", nullptr, nullptr,
+	p3s::toggle("hide_unreachable", "Hide Unreachable Places", "Only list places you can get to right now.", hide_unreachable, 0),
+	p3s::hidden("tutorial_seen", tutorial_seen, 0, 0, 1));
 
 // ---- the game --------------------------------------------------------------------------------
 constexpr u32 PRESSED      = 0x007E09BE;           // u16, the first controller
@@ -309,7 +311,7 @@ static void say(int text) { run(OPEN_MSG_WIN); run(MSG, text); run(CLOSE_MSG_WIN
 static void menu()
 {
 	constexpr int CANCELLED = 99, SELECT = 30, START = 31;
-	if (tutorial_due) { run(MSG_HELP, (int)T_TUTORIAL); tutorial_due = 0; tutorial_shown(); }
+	if (!tutorial_seen) { run(MSG_HELP, (int)T_TUTORIAL); tutorial_seen = 1; }
 	const int here = run(FIELD_MINOR);
 	int hidden = 0, title = -1, option = 0;
 	for (int i = 0; i < zone.count; i++) {
