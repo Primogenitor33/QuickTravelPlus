@@ -30,6 +30,7 @@ struct Shop {
 		AT_PERSON,                              // somebody in the room has the script: in front of them
 		AT_COUNTER,                             // the same, but there is a counter in between, and a spot
 		AT_PLACE,                               // the game has no spot there, so this is one of ours
+		ANYWHERE,                               // the script puts the player where they belong
 	} where;
 	int spot = 0;
 	float x = 0, y = 0, z = 0, angle = 0;       // angle 0 looks along z, 90 along x
@@ -43,6 +44,9 @@ struct Zone {
 	List<Exit> exits;                           // the first one counts unless there is one in the room; none: no town map
 	List<Shop> shops;
 	const char *shops_option = nullptr;         // opens the menu of the shops, as Start does; nullptr: they are in the first menu
+	const char *map_script = nullptr;           // the town map's script for this place. nullptr: no menu of rooms there
+	int straight_in = 0;                        // while this flag is on, the map goes there without asking
+	bool one_room = false;                      // only its places have our menu, and everything to use is in front of the same camera
 };
 #include "routes_dorm.hpp"
 #include "routes_school.hpp"
@@ -50,6 +54,9 @@ struct Zone {
 #include "routes_iwatodai.hpp"
 #include "routes_port_island.hpp"
 #include "routes_godaigo.hpp"
+#include "routes_yakushima.hpp"
+#include "routes_answer_dorm.hpp"
+#include "routes_answer_mall.hpp"
 
 inline constexpr const char *WHERE_TO = "> Where would you like to go?";
 inline constexpr const char *NOT_HERE = "You can't Quick Travel here.";
@@ -124,6 +131,24 @@ inline constexpr Place godaigo_places[] = {
 	{ 10, nullptr,                     "Men's Room" },
 };
 
+inline constexpr Place tartarus_places[] = { { 2, nullptr, "" } };
+inline constexpr Place yakushima_places[] = {
+	{ 1, "Beach",                      "Beach" },
+	{ 2, "Forest",                     "Forest" },
+	{ 3, nullptr,                      "Forest" },
+};
+inline constexpr Place bridge_places[] = { { 1, nullptr, "" } };
+// The Answer
+inline constexpr Place answer_dorm_places[] = {
+	{ 10, "1st Floor, Lounge",    "Lounge" },
+	{  3, "2nd Floor, Hallway",   "2nd Floor, Hallway" },
+	{  4, "3rd Floor, Hallway",   "3rd Floor, Hallway" },
+	{  5, "4th Floor, Hallway",   "4th Floor, Hallway" },
+	{  6, "Meeting Room",         "Meeting Room" },
+	{  7, nullptr,                "5th Floor, Hallway" },
+};
+inline constexpr Place answer_mall_places[] = { { 1, nullptr, "" } };
+
 inline constexpr Shop school_shops[] = { { 1, "Shop", "npc_company", Shop::AT_COUNTER, 5 } };
 inline constexpr Shop mall_shops[] = {
 	{ 9, "Velvet Room",         "into_velvet_room", Shop::AT_DOOR, 1 },
@@ -151,11 +176,36 @@ inline constexpr Shop shrine_shops[] = {
 	{ 1, "Draw Fortune",               "fortune_slip",    Shop::AT_PLACE, 0, 690, 3, 560, 90 },
 	{ 1, "Inari Sushi Prayer Shrine",  "god_of_harvests", Shop::AT_PLACE, 0, 700, 3, -640, 130 },
 };
+inline constexpr Shop tartarus_shops[] = {
+	{ 2, "Thebel",      "start_exploration", Shop::AT_PLACE, 0, -6, 3, 400, 180 },
+	{ 2, "Velvet Room", "into_velvet_room",  Shop::AT_DOOR, 2 },
+	{ 2, "Teleporter",  "warp_point",        Shop::AT_DOOR, 3 },
+	{ 2, "Outside",     "get_out_here",      Shop::AT_DOOR, 0 },
+};
+inline constexpr Shop yakushima_shops[] = { { 1, "Leave the Beach", "dunge_way_goyoutei", Shop::ANYWHERE } };
+inline constexpr Shop bridge_shops[] = { { 1, "Battle", "boss_battle_r", Shop::ANYWHERE } };      // the only thing there: no menu, the script asks
+inline constexpr Shop answer_dorm_shops[] = {
+	{ 10, "Desert of Doors", "entrance_to_dungeon",    Shop::AT_SPOT, 6 },
+	{ 10, "Velvet Room",     "entrance_to_velvetroom", Shop::AT_DOOR, 1 },
+	{ 10, "Paulownia Mall",  "counter_door",           Shop::AT_DOOR, 2 },
+};
+inline constexpr Shop answer_mall_shops[] = {
+	{ 1, "Iwatodai Dorm",       "return_to_dormitory", Shop::AT_DOOR, 0 },
+	{ 1, "Be blue V",           "accessory_shop",      Shop::AT_DOOR, 1 },
+	{ 1, "Police Station",      "police_box",          Shop::AT_DOOR, 2 },
+	{ 1, "Shinshoudo Antiques", "antique_shop",        Shop::AT_DOOR, 3 },
+	{ 1, "Aohige Pharmacy",     "drug_store",          Shop::AT_DOOR, 4 },
+};
 
-inline constexpr Zone dorm        = {  7, "Iwatodai Dorm",       dorm_places,        dorm_doors,        dorm_exits };
-inline constexpr Zone school      = {  6, "Gekkoukan High",      school_places,      school_doors,      school_exits, school_shops, "Shop" };
-inline constexpr Zone mall        = {  8, "Paulownia Mall",      mall_places,        mall_doors,        mall_exits, mall_shops, "Facilities" };
-inline constexpr Zone iwatodai    = {  9, "Iwatodai Station",    iwatodai_places,    iwatodai_doors,    iwatodai_exits, iwatodai_shops, "Shops" };
-inline constexpr Zone port_island = { 10, "Port Island Station", port_island_places, port_island_doors, port_island_exits, port_island_shops, "Shops" };
+inline constexpr Zone dorm        = {  7, "Iwatodai Dorm",       dorm_places,        dorm_doors,        dorm_exits, {}, nullptr, "lmap_dormitory" };
+inline constexpr Zone school      = {  6, "Gekkoukan High",      school_places,      school_doors,      school_exits, school_shops, "Shop", "lmap_highscool", 2575 };     // 2575: the school at night, for Tartarus
+inline constexpr Zone mall        = {  8, "Paulownia Mall",      mall_places,        mall_doors,        mall_exits, mall_shops, "Facilities", "lmap_pornian" };
+inline constexpr Zone iwatodai    = {  9, "Iwatodai Station",    iwatodai_places,    iwatodai_doors,    iwatodai_exits, iwatodai_shops, "Shops", "lmap_minato_town" };
+inline constexpr Zone port_island = { 10, "Port Island Station", port_island_places, port_island_doors, port_island_exits, port_island_shops, "Shops", "lmap_stationfront" };
 inline constexpr Zone shrine      = { 12, "Naganaki Shrine",     shrine_places,      {},                shrine_exits, shrine_shops };
 inline constexpr Zone godaigo     = { 14, "Godaigo",             godaigo_places,     godaigo_doors,     {} };
+inline constexpr Zone tartarus    = { 32, "Tartarus",            tartarus_places,    {},                {}, tartarus_shops, nullptr, nullptr, 0, true };
+inline constexpr Zone yakushima   = { 33, "Yakushima",           yakushima_places,   yakushima_doors,   {}, yakushima_shops };
+inline constexpr Zone bridge      = { 37, "Moonlight Bridge",    bridge_places,      {},                {}, bridge_shops, nullptr, nullptr, 0, true };
+inline constexpr Zone answer_dorm = {  4, "Iwatodai Dorm",       answer_dorm_places, answer_dorm_doors, {}, answer_dorm_shops };
+inline constexpr Zone answer_mall = {  5, "Paulownia Mall",      answer_mall_places, {},                {}, answer_mall_shops };

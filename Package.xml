@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Metadata>
+  <name>Quick Travel+ IRX</name>
+  <id>primogenitor.quicktravelplus.irx</id>
+  <author>Primogenitor, RVRZERO, vim, Alexankitty, teolicht, Tekka</author>
+  <version>7.0</version>
+  <link>https://github.com/Primogenitor33/QuickTravelPlus</link>
+  <description>Press Square to travel within an area, to its shops or to the town map. The Journey and The Answer.</description>
+  <replaces>Primogenitor.Quick Travel+, https://gamebanana.com/mods/398163</replaces>
+  <irxSource>quicktravel</irxSource>
+  <depends>
+    <package id="primogenitor.modsettings" name="Mod Settings" link="https://github.com/Primogenitor33/p3-mod-settings-lib" version="1.0">Keeps the settings for each playthrough</package>
+  </depends>
+</Metadata>

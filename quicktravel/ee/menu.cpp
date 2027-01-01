@@ -36,9 +36,9 @@ constexpr u32 AREA = 0x0095AFC0, ROOM = 0x0095AFC4;        // where we are
 constexpr u32 TODAY = 0x0083679C;                  // s16, days after April 5th
 constexpr u32 SQUARE = 0x80;
 constexpr int STEP = 0x2F;                         // a number the game doesn't use
-enum : int { MSG, OPEN_MSG_WIN, CLOSE_MSG_WIN, SEL, SET_MASK = 6, BIT_CHK, BIT_ON, BIT_OFF, RANDOM, WAIT = 0x0C, FADE = 0x0E, START_PROCEDURE = 0x17, PROCEDURE_SYNC = 0x19,
+enum : int { MSG, OPEN_MSG_WIN, CLOSE_MSG_WIN, SEL, SET_MASK = 6, BIT_CHK, BIT_ON, BIT_OFF, RANDOM, WAIT = 0x0C, FADE_BACK, FADE, START_PROCEDURE = 0x17, PROCEDURE_SYNC = 0x19,
 	CALL_FIELD = 0x21, FIELD_MAJOR, FIELD_MINOR, MSG_HELP = 0x26, SEL_CHK_PAD = 0x28, CALL_MAP = 0x77, FADE_SYNC = 0x7F, MONTH, DAY, WEEKDAY, TIME_OF_DAY,
-	TIME_SPAN, DOOR_MOVES = 0x89, ENTERING = 0xD7, SAVE_PLACE = 0xBC, PLACE_1 = 0xBE, PLACE_2 = 0xBF, SOUND = 0x168 };
+	TIME_SPAN, DOOR_MOVES = 0x89, ENTERING = 0xD7, SAVE_PLACE = 0xBC, PLACE_1 = 0xBE, PLACE_2 = 0xBF, PLAYER = 0x137, STAND_ON, SOUND = 0x168 };
 struct Script { char name[24]; int at, depth; s8 type[27], result_type; int value[27], result; u32 file, procedures, _b4, labels, code; };
 static_assert(FUNCTIONS + 8 * STEP == 0x007B9428);
 static_assert(__builtin_offsetof(Script, result) == 0xA8 && __builtin_offsetof(Script, code) == 0xBC);
@@ -50,10 +50,13 @@ IRXME_FUNCTION(int, log, 0x00541760, const char *, ...);
 #define print(...) ((void)0)
 #endif
 IRXME_ORIGINAL(u32, start_script, int, u32, int);
+// What the game uses for doors, people and the town map: it runs a copy of the file. The file itself goes away with the
+// room, and a shop's script goes on in another room. Running the file itself crashes there.
+IRXME_ORIGINAL(u32, start_copy, int, u32, int, int);        // priority, file, size, procedure
 IRXME_ORIGINAL(void, read_pads);
 
 // ---- texts ------------------------------------------------------------------------------------
-enum : int { T_WHERE_TO, T_NOT_HERE, T_NO_SHOPS, T_NOBODY, T_TUTORIAL, T_MENU, T_SHOPS, T_TITLES };       // T_TITLES: one for each place, in their order
+enum : int { T_WHERE_TO, T_NOT_HERE, T_NO_SHOPS, T_NOBODY, T_TUTORIAL, T_MENU, T_SHOPS, T_ROOMS, T_ZONE, T_TITLES };       // T_TITLES: one for each place, in their order
 static consteval int options(const Zone &z) { int n = z.exits.count ? 2 : 1; for (auto &p : z.places) n += p.option != nullptr; return n + (z.shops_option ? 1 : z.shops.count); }
 template <const Zone &Z> struct Texts { script_file::Message list[T_TITLES + Z.places.count]{}; };
 template <const Zone &Z> static consteval Texts<Z> all_texts()
@@ -71,6 +74,11 @@ template <const Zone &Z> static consteval Texts<Z> all_texts()
 		if (p.option) menu.text[n++] = { TEXT_OPTION, p.option };
 		t.list[title++] = { "title", 0, { { TEXT_BOX "  ", p.name ? p.name : Z.name, *p.title ? "\n" : "", p.title, TEXT_TITLE } } };
 	}
+	script_file::Message &rooms = t.list[T_ROOMS];             // the menu on the town map
+	rooms = { "rooms", n + 1, {} };
+	for (int i = 0; i < n; i++) rooms.text[i] = menu.text[i];
+	rooms.text[n] = { TEXT_BOX, CANCEL };
+	t.list[T_ZONE] = { "zone", 0, { { TEXT_BOX "  ", Z.name, "", "", TEXT_TITLE } } };
 	script_file::Message &shops = t.list[T_SHOPS];
 	shops = { "shops", Z.shops.count + 1, {} };
 	for (int i = 0; i < Z.shops.count; i++) shops.text[i] = { TEXT_OPTION, Z.shops[i].option };
@@ -85,7 +93,7 @@ template <const Zone &Z> constexpr int SIZE = (script_file::File<8192>(STEP, all
 template <const Zone &Z> static constinit script_file::File<SIZE<Z>> texts(STEP, all_texts<Z>().list);    // the game writes addresses into it
 struct Known { const Zone *zone; unsigned char *texts; };
 template <const Zone &... Z> struct AllZones { Known list[sizeof...(Z)] = { { &Z, texts<Z>.data }... }; };
-static constexpr AllZones<dorm, school, mall, iwatodai, port_island, shrine, godaigo> known{};
+static constexpr AllZones<dorm, school, mall, iwatodai, port_island, shrine, godaigo, tartarus, yakushima, bridge, answer_dorm, answer_mall> known{};
 static const Zone *zone = &dorm;                            // the one we are in, or were in last
 static u32 area;                                             // the script file of the area we are in
 static const char *first_name(u32 file)                      // of a script file's procedures: "f007_001_init" for area 7
@@ -198,6 +206,7 @@ static Result door_check(int procedure, bool maybe = false, int answers = 0)
 				if (n_bits == 64) return { SPEAKS, 0, 0, 0 };
 				bits[n_bits].bit = pop(); bits[n_bits++].on = n == BIT_ON;
 				break;
+			case FIELD_MAJOR: returned = zone->area; break;      // on the town map we are not there yet
 			case FIELD_MINOR: returned = room_now; break;
 			case RANDOM: if (!shopping) return { SPEAKS, 0, 0, 0 }; pop(); returned = 0; break;      // only picks what a closed shop says
 			case START_PROCEDURE:                                 // of the same file. The shops wait for it at once, so it's like a call
@@ -206,6 +215,8 @@ static Result door_check(int procedure, bool maybe = false, int answers = 0)
 				if (a < 0 || a >= (int)part[2]) return { SPEAKS, 0, 0, 0 };
 				back[deep++] = at; at = procedures[a].at; returned = 1;
 				break;
+			case PLAYER: case FADE_BACK: if (!shopping) return { SPEAKS, 0, 0, 0 }; pop(); returned = 0; break;      // sends the player back
+			case STAND_ON: if (!shopping) return { SPEAKS, 0, 0, 0 }; pop(); pop(); break;
 			case PROCEDURE_SYNC: if (!shopping) return { SPEAKS, 0, 0, 0 }; pop(); break;
 			case ENTERING: if (!entering) return { SPEAKS, 0, 0, 0 }; returned = 2; break;      // 1 loading, 2 there: when it speaks, 3 who stands where
 			case FADE: case SEL_CHK_PAD: pop(); [[fallthrough]];
@@ -221,7 +232,7 @@ static Result door_check(int procedure, bool maybe = false, int answers = 0)
 			case CALL_MAP: return { OPEN, MAP, pop(), 0 };
 			case CALL_FIELD: { Result r{ OPEN, pop(), pop(), pop() }; pop(); return r; }
 			// these only tell something
-			case FIELD_MAJOR: case MONTH: case DAY: case WEEKDAY: case TIME_OF_DAY: case TIME_SPAN: case 0x8A: case 0xC1: case 0xC9: case 0xD1: case 0xD4:
+			case MONTH: case DAY: case WEEKDAY: case TIME_OF_DAY: case TIME_SPAN: case 0x8A: case 0xC1: case 0xC9: case 0xD1: case 0xD4:
 			case 0xDA: case 0x114: case 0x11A: case 0x173: case 0x1E3: case 0x1E9:
 			really: {
 				IRXME_VARIABLE(u32, CURRENT) = reinterpret_cast<u32>(&s);
@@ -291,9 +302,9 @@ static int next_room(int from, int to)
 	return best;
 }
 // Could one get there, if one gives the right answers?
-static bool reachable(int goal)
+static bool reachable(int goal, int from = IRXME_VARIABLE(int, ROOM))
 {
-	room_now = IRXME_VARIABLE(int, ROOM);
+	room_now = from;
 	n_bits = 0;
 	for (u8 &e : elsewhere) e = 0;
 	while (room_now != goal) {
@@ -325,9 +336,6 @@ static_assert(sizeof(Thing) == 44 && __builtin_offsetof(Person, kind) == 500 && 
 constexpr u32 FIELD = 0x00869F60;
 IRXME_FUNCTION(void *, first_of, 0x003B5D50, int);          // 3: people, 14: spots
 IRXME_FUNCTION(int, bit_is_on, 0x0016F190, int);
-// What the game uses for doors and people: it runs a copy of the file. The file itself goes away with the room, and a
-// shop's script goes on in another room. Running the file itself crashes there.
-IRXME_FUNCTION(u32, start_copy, 0x0035BC00, int, u32, int, int);     // priority, file, size, procedure
 struct Use { u32 file; int procedure; };                    // procedure -1: not there now
 static const Person *who_sells;
 static Use use_of(const Shop &shop)
@@ -368,7 +376,8 @@ static bool open_now(const Shop &shop)
 static void stand_at(const Shop &shop)
 {
 	constexpr u32 PLAYER_HERE = 0x008717E8;
-	constexpr int PLAYER = 0x137, PLACE = 0x138, DISTANCE = 130;
+	constexpr int DISTANCE = 130;
+	if (shop.where == Shop::ANYWHERE) return;
 	if (!IRXME_VARIABLE(u32, PLAYER_HERE) || !IRXME_VARIABLE(u32, PLAYER_HERE + 12)) return;
 	if (shop.person() && use_of(shop).procedure < 0) return;
 	Spot *spot = static_cast<Spot *>(first_of(14));
@@ -390,7 +399,7 @@ static void stand_at(const Shop &shop)
 	s.value[0] = 0;
 	call(PLAYER, 1);
 	s.value[0] = shop.spot; s.value[1] = s.result;
-	call(PLACE, 2);
+	call(STAND_ON, 2);
 	IRXME_VARIABLE(u32, CURRENT) = before;
 	spot->x = x; spot->y = y; spot->z = z; spot->angle = angle;
 }
@@ -409,6 +418,8 @@ template <int N> struct Scene {
 	}
 };
 
+static void watch_scenes() { Scene<0x76>::watch(); Scene<0x191>::watch(); Scene<0xD6>::watch(); }
+
 // map: from there on to the town map. shop: and use that, there.
 static void go(int goal, bool map = false, const Shop *shop = nullptr)
 {
@@ -422,9 +433,7 @@ static void go(int goal, bool map = false, const Shop *shop = nullptr)
 	way.day = IRXME_VARIABLE(s16, TODAY);
 	way.scene = false;
 	way.shop = shop;
-	Scene<0x76>::watch();
-	Scene<0x191>::watch();
-	Scene<0xD6>::watch();
+	watch_scenes();
 	const auto &doors = zone->doors;
 	for (u8 &e : elsewhere) e = 0;
 	while (room_now != goal) {
@@ -479,9 +488,17 @@ static void go(int goal, bool map = false, const Shop *shop = nullptr)
 		way.goal = way.room = goal; way.map = false; way.to = SHOP; way.door = shop->script; way.quiet = 0;
 		way.state = way.AT_DOOR;
 		entry = shop->spot;
-		again = goal == start && use_of(*shop).procedure >= 0; // here already: come in again over there, so that the camera is right too
+		again = goal == start && !zone->one_room && use_of(*shop).procedure >= 0; // here already: come in again over there, so that the camera is right too
 	}
 	for (int i = 0; i < n_kept; i++) run(bits[i].on ? BIT_ON : BIT_OFF, (int)bits[i].bit);
+	if (room_now == start && shop && zone->one_room && shop->where != Shop::ANYWHERE && use_of(*shop).procedure >= 0) {
+		run(FADE, 5, 10);                                      // the same room, without loading it again: nobody should see the jump
+		run(FADE_SYNC);
+		stand_at(*shop);
+		run(WAIT, 5);
+		run(FADE_BACK, 0);
+		run(FADE_SYNC);
+	}
 	if (room_now == start && !again) return;                           // the door is in this room: it speaks as soon as we let go
 	run(FADE, 2, 0);
 	run(FADE_SYNC);
@@ -500,6 +517,7 @@ IRXME_FUNCTION(void, navi_clear, 0x003C8F20);              // and those that wai
 static void show_title(int text)
 {
 	Navi *navi = IRXME_VARIABLE(Navi *, 0x007CE67C);
+	if (!navi) return;
 	for (int i = 10; i > 0; i--) {
 		NaviPicture &p = navi->pictures[i];
 		if (p.flags || p.file) continue;                       // somebody is using it
@@ -514,6 +532,7 @@ static void say(int text) { run(OPEN_MSG_WIN); run(MSG, text); run(CLOSE_MSG_WIN
 static void menu()
 {
 	constexpr int CANCELLED = 99, SELECT = 30, START = 31;
+	if (zone->one_room && zone->shops.count == 1) return go(zone->shops[0].room, false, &zone->shops[0]);      // nothing to choose
 	if (!tutorial_seen) { run(MSG_HELP, (int)T_TUTORIAL); tutorial_seen = 1; }
 	const int here = run(FIELD_MINOR);
 	int hidden = 0, title = -1, option = 0;
@@ -562,6 +581,83 @@ static void menu()
 	for (auto &p : zone->places) if (p.option && option++ == taken) return go(p.room);
 }
 
+// On the town map: which room of the place that was picked? The map's list is gone for good once a place was picked, so
+// to cancel is to open the map again, with the player where they were.
+constexpr int TOWN_MAP_AREA = 1;
+IRXME_FUNCTION(int, is_running, 0x00195460, u32);
+static struct { u32 file; int size, procedure, room; } picked;      // room: where the map's script goes
+// The area's script isn't in memory on the map, but it is in the file of each room. So we load the one where one arrives, like
+// the game does, and ask its doors. The answer is one bit for each option that can't be reached.
+IRXME_FUNCTION(u32, load_file, 0x00100D80, const char *, int);
+IRXME_FUNCTION(int, is_loaded, 0x001016B0, u32);
+IRXME_FUNCTION(int, free_file, 0x00100EC0, u32);
+static int hidden_on_map(int arrival)
+{
+	const int a = zone->area;
+	const char name[] = { 'f', 'i', 'e', 'l', 'd', '/', 'p', 'a', 'c', 'k', '/', 'f', '0', char('0' + a / 10), char('0' + a % 10), '_', '0', char('0' + arrival / 10), char('0' + arrival % 10), '.', 'p', 'a', 'c', 0 };
+	const u32 file = load_file(name, 0);
+	for (int frames = 0; !is_loaded(file) && frames < 600; frames++) wait();
+	int hidden = 0;
+	if (is_loaded(file)) {
+		const u32 data = IRXME_VARIABLE(u32, file + 272), size = IRXME_VARIABLE(u32, file + 280), before = area;
+		u32 script = 0;
+		// Each file in it: 252 bytes for the name, its size, and itself, filled up to 64 bytes
+		for (u32 at = 0; !script && at + 256 < size && IRXME_VARIABLE(u8, data + at); at += 256 + ((IRXME_VARIABLE(u32, data + at + 252) + 63) & ~63)) {
+			const char *first = first_name(data + at + 256);
+			if (starts(first, "f0") && first[2] == '0' + a / 10 && first[3] == '0' + a % 10) script = data + at + 256;
+		}
+		print("[qt] map: %s has %d bytes, script at %x\n", name, size, script);
+		if (script) {
+			area = script;
+			int option = 0;
+			for (auto &p : zone->places) if (p.option) hidden |= !reachable(p.room, arrival) << option++;
+			area = before;
+			n_bits = 0;
+		}
+	}
+	free_file(file);
+	return hidden;
+}
+static void map_menu()
+{
+	constexpr int CANCELLED = 99;
+	const auto map = picked;
+	picked.file = 0;
+	const int hidden = hide_unreachable ? hidden_on_map(map.room) : 0;
+	run(OPEN_MSG_WIN);
+	run(MSG, (int)T_WHERE_TO);
+	run(0xB7, 0);
+	show_title(T_ZONE);
+	run(SEL_CHK_PAD, 6, CANCELLED);
+	if (hidden) run(SET_MASK, hidden);
+	const int taken = run(SEL, (int)T_ROOMS);
+	navi_close();
+	navi_clear();
+	run(CLOSE_MSG_WIN);
+	int option = 0, goal = -1;
+	for (auto &p : zone->places) if (p.option && option++ == taken) goal = p.room;
+	print("[qt] map: %d, to room %d over %d, hidden %x\n", taken, goal, map.room, hidden);
+	way.state = way.NONE;
+	if (goal < 0) {
+		struct Task { int _[15]; const signed char *data; };
+		const int here = IRXME_VARIABLE(const Task *, 0x007CE6A4)->data[60];
+		run(FADE, 1, 0);
+		run(FADE_SYNC);
+		run(CALL_MAP, here);
+		run(0xBE);                                             // the map may close
+		return;
+	}
+	if (goal != map.room) {                                    // go on from there
+		watch_scenes();
+		way.area = zone->area; way.goal = goal; way.map = false; way.shop = nullptr; way.to = map.room; way.door = nullptr; way.quiet = 0;
+		way.day = IRXME_VARIABLE(s16, TODAY);
+		way.scene = false;
+		way.state = way.ASKED;
+	}
+	const u32 script = start_copy(10, map.file, map.size, map.procedure);
+	while (is_running(script)) wait();
+}
+
 #ifdef QT_TEST
 IRXME_SHARED(u32, jump);                                   // tests write a place here: area << 8 | room
 #endif
@@ -572,7 +668,8 @@ extern "C" void flow_begins()
 #ifdef QT_TEST
 	if (jump) { const u32 to = jump; jump = 0; run(FADE, 2, 0); run(FADE_SYNC); run(CALL_FIELD, (int)(to >> 8), (int)(to & 255), 0, 0); } else
 #endif
-	if (way.state == way.THROUGH) { way.state = way.NONE; if (way.to != way.goal || way.map || way.shop) go(way.goal, way.map, way.shop); }
+	if (picked.file) map_menu();
+	else if (way.state == way.THROUGH) { way.state = way.NONE; if (way.to != way.goal || way.map || way.shop) go(way.goal, way.map, way.shop); }
 	else if (way.state == way.STAYED) way.state = way.NONE;
 	else if (way.state == way.NOBODY) { way.state = way.NONE; say(T_NOBODY); }
 	else menu();
@@ -603,6 +700,11 @@ static unsigned char *texts_here()                           // nullptr: not a p
 	for (auto &k : known.list) if (k.zone->area == now) {
 		const char *name = first_name(area);                    // its script has to be there: "f007_001_init"
 		if (!starts(name, "f0") || name[2] != '0' + now / 10 || name[3] != '0' + now % 10) return nullptr;
+		if (k.zone->one_room) {
+			bool listed = false;
+			for (auto &p : k.zone->places) listed |= p.room == IRXME_VARIABLE(int, ROOM);
+			if (!listed) return nullptr;
+		}
 		zone = k.zone;
 		return k.texts;
 	}
@@ -642,6 +744,27 @@ IRXME_EXPORT u32 my_start_script(int priority, u32 file, int procedure)
 	}
 	return start_script(priority, file, procedure);
 }
+// The town map starts the script of the place one picks.
+IRXME_EXPORT u32 my_start_copy(int priority, u32 file, int size, int procedure)
+{
+	if (procedure > 0 && same(first_name(file), "init_lmap")) {
+		const char *name = reinterpret_cast<const Named *>(file + reinterpret_cast<u32 *>(file + 32)[3])[procedure].name;
+		for (auto &k : known.list) if (k.zone->map_script && same(name, k.zone->map_script) && !(k.zone->straight_in && bit_is_on(k.zone->straight_in))) {
+			const u32 before = area;
+			area = file;
+			zone = k.zone;
+			n_bits = 0;
+			const Result r = door_check(procedure);
+			area = before;
+			n_bits = 0;
+			print("[qt] map: %s says %d, %d %d %d\n", name, r.answer, r.area, r.room, r.entry);
+			if (r.answer != OPEN || r.area != k.zone->area) break;
+			picked.file = file; picked.size = size; picked.procedure = procedure; picked.room = r.room;
+			return start_script(priority, reinterpret_cast<u32>(k.texts), 0);
+		}
+	}
+	return start_copy(priority, file, size, procedure);
+}
 // The field only starts its script for Square when the player is in control, and makes everybody stand still then.
 // So that is what we wait for: we press it for them.
 IRXME_EXPORT void my_read_pads()
@@ -652,7 +775,7 @@ IRXME_EXPORT void my_read_pads()
 		stand_at(*way.shop);                                   // from the start, so that nobody sees the player jump there
 	if (IRXME_VARIABLE(u32, SCRIPTS)) { way.quiet = 0; return; }              // the door is talking, or a scene is running
 	const int now = IRXME_VARIABLE(int, AREA);                             // none while the game turns day into night
-	if (++way.quiet > 1800 || (now != way.area && now > 0 && now < 255 && way.quiet > 30)) way.state = way.NONE;      // something else happened
+	if (++way.quiet > 1800 || (now != way.area && now > 0 && now < 255 && now != TOWN_MAP_AREA && way.quiet > 30)) way.state = way.NONE;      // something else happened
 	else if (now == way.area && way.quiet > 5 && way.quiet % 4 == 0) IRXME_VARIABLE(u16, PRESSED) |= SQUARE;
 }
 

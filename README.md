@@ -2,8 +2,8 @@
 
 Quick Travel+ for Persona 3 FES as one plugin for [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me): no custom `FIELD.BF` or
 `LMAP.BF`, no FlowScript, no pnach. **Square works in** the dorm, Gekkoukan High, Paulownia Mall, Iwatodai
-Station, Port Island Station, Naganaki Shrine and the inn in Kyoto. Still missing: the rooms of a place you pick on the town map,
-Tartarus, Yakushima, Moonlight Bridge and The Answer.
+Station, Port Island Station, Naganaki Shrine, the inn in Kyoto, Yakushima, Moonlight Bridge and the entrance of Tartarus,
+and in the dorm and the mall of The Answer. On the other floors of Tartarus Square opens the game's own menu.
 The full mod is on the `main` branch and the tag `v6.1`.
 
 Quick Travel+ is by Primogenitor, RVRZERO, vim, Alexankitty, teolicht and Tekka. GPL-3.0.
@@ -20,23 +20,28 @@ there. After a few words the trip goes on. It ends if a real scene plays, if you
 Shops and the like are in the menu too, or under Start while it is open. You are put in front of the shop and the game's own script for
 it runs, as if you had pressed X there. Nothing of the shops is in the plugin.
 
+On Moonlight Bridge there is nothing to choose: Square asks right away if you are ready for the battle.
+
 "Town Map" in the menu, or Select while it is open, works the same way: to the exit of the area, then to the game's own map.
+Pick a place there and a menu asks which room. You arrive at the entrance as usual and the trip goes on from there. Cancel opens the map again.
+The shrine has no menu, and neither has the school on nights when the map leads to Tartarus.
 
 ## Install
+
+`Package.xml` is for [AemulusCPMM](https://github.com/alexankitty/AemulusCPMM) 0.5.5 or later. It tells you if Mod Settings is missing or turned off, and that
+this replaces the old Quick Travel+. By hand:
 
 Next to the game, with PS2-IRX-ME set up:
 
 | | |
 |---|---|
 | `irxme/p3fes/quicktravel.irx` | the plugin |
-| `irxme/p3fes/modsettings.irx` | keeps the settings: [Mod Settings](https://github.com/Primogenitor33/p3-mod-settings-lib), with hidden settings (`6b3f1c9` or later) |
-| `irxme/p3fes/p3toml.irx` | needed by Mod Settings, 1.1 or later |
+| `irxme/p3fes/modsettings.irx` | keeps the settings: [Mod Settings](https://github.com/Primogenitor33/p3-mod-settings-lib), with p3toml built in (`71b16fe` or later) |
 | `DATA/FACILITY/` | the windows of the menu, loaded by `hostfs.irx` |
 
 `plugins.txt`, in this order:
 
     hostfs.irx
-    p3toml.irx
     modsettings.irx
     quicktravel.irx
 
@@ -52,6 +57,7 @@ In the game: **Config** in the camp menu or the main menu, then **R1**, then Qui
 - On: only places you can get to right now. Doors that ask you something first count as open.
   Shops that are closed, full or sold out are hidden too. The plugin reads that from the game's own scripts.
   The school shop, Octopia and Rafflesia stay listed until you are in their room.
+  On the town map it works too: the plugin loads the files of the area you picked for a moment to ask its doors.
 
 The buttons are explained once in each playthrough, when you first open the menu. Mod Settings remembers that, too.
 
