@@ -1,4 +1,4 @@
-// Quick Travel+ without replaced script files. First step: the dorm.
+// Quick Travel+ without replaced script files.
 //
 // How it works: when Square is pressed in a place we know, the game starts the script "field_order_party". A tiny
 // script of ours takes its place (texts, below). It calls one function: step(). That runs the menu, waiting where a
@@ -8,11 +8,11 @@
 // anyway. For a way with several doors we read each one's script without running it (door_check). A door that would
 // just let you through is passed in the background. At the first one that has something to say you get off: we take
 // you to that door, and the game runs its script there as if you had walked up to it. If it lets you
-// through after a question, the way goes on.
+// through after a question, the way goes on. The same for a room on the way: if the game has something to say when one
+// enters it, you get off there. A real scene ends the trip, a few words or a question don't.
 #include <irxme_ee.hpp>
 #include "places.hpp"
 #include "script_file.hpp"
-#include "routes_dorm.hpp"
 #include "p3settings.hpp"
 using namespace irxme;
 
@@ -32,11 +32,13 @@ constexpr u32 FIELD_SCRIPT = 0x007CE228;           // the file FIELD.BF
 constexpr u32 CURRENT      = 0x007CE5A8;           // the script whose function is running
 constexpr u32 FUNCTIONS    = 0x007B92B0;           // {function, number of parameters} for each script function
 constexpr u32 SCRIPTS      = 0x007CE580;           // the first of all running scripts
+constexpr u32 AREA = 0x0095AFC0, ROOM = 0x0095AFC4;        // where we are
+constexpr u32 TODAY = 0x0083679C;                  // s16, days after April 5th
 constexpr u32 SQUARE = 0x80;
 constexpr int STEP = 0x2F;                         // a number the game doesn't use
 enum : int { MSG, OPEN_MSG_WIN, CLOSE_MSG_WIN, SEL, SET_MASK = 6, BIT_CHK, BIT_ON, BIT_OFF, WAIT = 0x0C, FADE = 0x0E,
 	CALL_FIELD = 0x21, FIELD_MAJOR, FIELD_MINOR, MSG_HELP = 0x26, SEL_CHK_PAD = 0x28, CALL_MAP = 0x77, FADE_SYNC = 0x7F, MONTH, DAY, WEEKDAY, TIME_OF_DAY,
-	TIME_SPAN, DOOR_MOVES = 0x89, SAVE_PLACE = 0xBC, PLACE_1 = 0xBE, PLACE_2 = 0xBF, SOUND = 0x168 };
+	TIME_SPAN, DOOR_MOVES = 0x89, ENTERING = 0xD7, SAVE_PLACE = 0xBC, PLACE_1 = 0xBE, PLACE_2 = 0xBF, SOUND = 0x168 };
 struct Script { char name[24]; int at, depth; s8 type[27], result_type; int value[27], result; u32 file, procedures, _b4, labels, code; };
 static_assert(FUNCTIONS + 8 * STEP == 0x007B9428);
 static_assert(__builtin_offsetof(Script, result) == 0xA8 && __builtin_offsetof(Script, code) == 0xBC);
@@ -52,28 +54,32 @@ IRXME_ORIGINAL(void, read_pads);
 
 // ---- texts ------------------------------------------------------------------------------------
 enum : int { T_WHERE_TO, T_NOT_HERE, T_NO_SHOPS, T_TUTORIAL, T_MENU, T_TITLES };       // T_TITLES: one for each place, in their order
-constexpr const Zone &zone = dorm;
-struct Texts { script_file::Message list[T_TITLES + zone.count]{}; };
-static consteval int options() { int n = 2; for (int i = 0; i < zone.count; i++) n += zone.places[i].option != nullptr; return n; }
-static consteval Texts all_texts()
+static consteval int options(const Zone &z) { int n = z.exits.count ? 2 : 1; for (auto &p : z.places) n += p.option != nullptr; return n; }
+template <const Zone &Z> struct Texts { script_file::Message list[T_TITLES + Z.places.count]{}; };
+template <const Zone &Z> static consteval Texts<Z> all_texts()
 {
-	Texts t;
+	Texts<Z> t;
 	t.list[T_WHERE_TO] = { "where_to", 0, { { TEXT_BOX, WHERE_TO } } };
 	t.list[T_NOT_HERE] = { "not_here", 0, { { TEXT_BOX, NOT_HERE, TEXT_WAIT } } };
 	t.list[T_NO_SHOPS] = { "no_shops", 0, { { TEXT_BOX, NO_SHOPS, TEXT_WAIT } } };
 	t.list[T_TUTORIAL] = { "tutorial", 0, { { TEXT_BOX, TUTORIAL[0], TEXT_WAIT }, { TEXT_BOX, TUTORIAL[1], TEXT_WAIT } }, 2, true };
 	script_file::Message &menu = t.list[T_MENU];
-	menu = { "menu", options(), {} };
-	int n = 0;
-	for (int i = 0; i < zone.count; i++) {
-		if (zone.places[i].option) menu.text[n++] = { TEXT_OPTION, zone.places[i].option };
-		t.list[T_TITLES + i] = { "title", 0, { { TEXT_BOX "  ", zone.name, "\n", zone.places[i].title, TEXT_TITLE } } };
+	menu = { "menu", options(Z), {} };
+	int n = 0, title = T_TITLES;
+	for (auto &p : Z.places) {
+		if (p.option) menu.text[n++] = { TEXT_OPTION, p.option };
+		t.list[title++] = { "title", 0, { { TEXT_BOX "  ", p.name ? p.name : Z.name, *p.title ? "\n" : "", p.title, TEXT_TITLE } } };
 	}
-	menu.text[n++] = { TEXT_OPTION, TOWN_MAP };
+	if (Z.exits.count) menu.text[n++] = { TEXT_OPTION, TOWN_MAP };
 	menu.text[n++] = { TEXT_BOX, CANCEL };
 	return t;
 }
-static constinit script_file::File<4096> texts(STEP, all_texts().list);      // the game writes addresses into it
+template <const Zone &Z> constexpr int SIZE = (script_file::File<8192>(STEP, all_texts<Z>().list).size + 63) & ~63;
+template <const Zone &Z> static constinit script_file::File<SIZE<Z>> texts(STEP, all_texts<Z>().list);    // the game writes addresses into it
+struct Known { const Zone *zone; unsigned char *texts; };
+template <const Zone &... Z> struct AllZones { Known list[sizeof...(Z)] = { { &Z, texts<Z>.data }... }; };
+static constexpr AllZones<dorm, school, mall, iwatodai, port_island, shrine, godaigo> known{};
+static const Zone *zone = &dorm;                            // the one we are in, or were in last
 static u32 area;                                             // the script file of the area we are in
 static const char *first_name(u32 file)                      // of a script file's procedures: "f007_001_init" for area 7
 {
@@ -124,6 +130,7 @@ static struct { short bit, on; } bits[64];                   // changed on the w
 static int n_bits, n_kept;
 static int room_now;                                         // the one we imagine to be in
 static int numbers[256];
+static bool entering;                                        // reading the script that runs when one enters a room
 // maybe: is there any way through? "answers" are what we say to its questions, one bit each: 0 the first answer,
 // 1 the second. What it says doesn't matter then. SPEAKS means that something happens that we can't foresee.
 static Result door_check(int procedure, bool maybe = false, int answers = 0)
@@ -184,6 +191,7 @@ static Result door_check(int procedure, bool maybe = false, int answers = 0)
 				bits[n_bits].bit = pop(); bits[n_bits++].on = n == BIT_ON;
 				break;
 			case FIELD_MINOR: returned = room_now; break;
+			case ENTERING: if (!entering) return { SPEAKS, 0, 0, 0 }; returned = 2; break;      // 1 loading, 2 there: when it speaks, 3 who stands where
 			case FADE: case SEL_CHK_PAD: pop(); [[fallthrough]];
 			case WAIT: case SAVE_PLACE: pop(); [[fallthrough]];
 			case FADE_SYNC: case PLACE_1: case PLACE_2: break;
@@ -216,7 +224,6 @@ static Result door_check(int procedure, bool maybe = false, int answers = 0)
 }
 
 // ---- the way -----------------------------------------------------------------------------------
-constexpr int HERE = zone.area;
 static int procedure_of(const char *name)
 {
 	const u32 *part = reinterpret_cast<u32 *>(area + 32);
@@ -224,47 +231,85 @@ static int procedure_of(const char *name)
 	for (u32 i = 0; i < part[2]; i++) if (same(p[i].name, name)) return i;
 	return -1;
 }
+static Result door_check(const Door &d, bool maybe = false, int answers = 0)
+{
+	if (!d.script) return { OPEN, d.to_area, d.to, d.entry };
+	const int p = procedure_of(d.script);
+	if (p < 0) { print("[qt] no script %s\n", d.script); return { BLOCKED, 0, 0, 0 }; }
+	return door_check(p, maybe, answers);
+}
+// Does something happen when one enters this room? The game runs "f007_002_init" then.
+static bool speaks_on_entering(int room)
+{
+	const int a = zone->area;
+	const char name[] = { 'f', '0', char('0' + a / 10), char('0' + a % 10), '_', '0', char('0' + room / 10), char('0' + room % 10), '_', 'i', 'n', 'i', 't', 0 };
+	const int p = procedure_of(name), before = n_bits;
+	if (p < 0) return false;
+	entering = true;
+	const Result r = door_check(p);
+	entering = false;
+	n_bits = before;
+	return r.answer != BLOCKED;
+}
+static const Exit &exit_from(int room)
+{
+	for (auto &e : zone->exits) if (e.room == room) return e;
+	return zone->exits[0];
+}
 // The room after "from" on the shortest way to "to", or -1.
-static u8 elsewhere[sizeof(doors) / sizeof(*doors)];       // doors that lead somewhere else at the moment
+constexpr int MOST_DOORS = 40;
+static_assert([] { for (auto &k : known.list) { if (k.zone->doors.count > MOST_DOORS) return false; for (auto &d : k.zone->doors) if (d.from > 31 || d.to > 31) return false; } return true; }());
+static u8 elsewhere[MOST_DOORS];                            // doors that lead somewhere else at the moment
 static int next_room(int from, int to)
 {
 	static s8 distance[32];
+	const auto &doors = zone->doors;
 	for (s8 &d : distance) d = 99;
 	distance[to] = 0;
 	for (bool more = true; more; ) {
 		more = false;
-		for (auto &d : doors) if (!elsewhere[&d - doors] && d.to_area == HERE && d.from < 32 && d.to < 32 && distance[d.to] + 1 < distance[d.from]) { distance[d.from] = distance[d.to] + 1; more = true; }
+		for (auto &d : doors) if (!elsewhere[&d - doors.first] && d.to_area == zone->area && distance[d.to] + 1 < distance[d.from]) { distance[d.from] = distance[d.to] + 1; more = true; }
 	}
 	int best = -1;
-	for (auto &d : doors) if (!elsewhere[&d - doors] && d.from == from && d.to_area == HERE && distance[d.to] < 99 && (best < 0 || distance[d.to] < distance[best])) best = d.to;
+	for (auto &d : doors) if (!elsewhere[&d - doors.first] && d.from == from && d.to_area == zone->area && distance[d.to] < 99 && (best < 0 || distance[d.to] < distance[best])) best = d.to;
 	return best;
 }
 // Could one get there, if one gives the right answers?
 static bool reachable(int goal)
 {
-	const int here = IRXME_VARIABLE(int, 0x0095AFC4);
-	room_now = here;
+	room_now = IRXME_VARIABLE(int, ROOM);
 	n_bits = 0;
 	for (u8 &e : elsewhere) e = 0;
 	while (room_now != goal) {
 		const int next = next_room(room_now, goal);
 		if (next < 0) return false;
 		bool through = false;
-		for (auto &d : doors) if (!through && d.from == room_now && d.to_area == HERE && d.to == next && !elsewhere[&d - doors]) {
-			const int p = procedure_of(d.script), before = n_bits;
-			for (int answers = 0; p >= 0 && answers < 4 && !through; answers++) {
+		for (auto &d : zone->doors) if (!through && d.from == room_now && d.to_area == zone->area && d.to == next && !elsewhere[&d - zone->doors.first]) {
+			const int before = n_bits;
+			for (int answers = 0; answers < 4 && !through; answers++) {
 				n_bits = before;
-				const Result r = door_check(p, true, answers);
+				const Result r = door_check(d, true, answers);
 				if (r.answer == SPEAKS) return true;
-				through = r.answer == OPEN && r.area == HERE && r.room == next;
+				through = r.answer == OPEN && r.area == zone->area && r.room == next;
 			}
-			if (!through) { n_bits = before; elsewhere[&d - doors] = 1; }
+			if (!through) { n_bits = before; elsewhere[&d - zone->doors.first] = 1; }
 		}
 		if (through) room_now = next;
 	}
 	return true;
 }
-static struct { int goal, room, to; bool map; const char *door; enum { NONE, AT_DOOR, ASKED, THROUGH, STAYED } state; int quiet; } way;
+static struct { int area, goal, room, to; bool map; const char *door; enum { NONE, AT_DOOR, ASKED, THROUGH, STAYED } state; int quiet, day; bool scene; } way;
+
+// The script functions that start a scene, or that take everyone to Tartarus (0xD6), tell us so. Whatever was there before still runs.
+template <int N> struct Scene {
+	static inline int (*before)();
+	static int starts() { way.scene = true; return before(); }
+	static void watch()
+	{
+		auto &f = IRXME_VARIABLE(int (*)(), FUNCTIONS + 8 * N);
+		if (f != starts) { before = f; f = starts; }
+	}
+};
 
 // map: from there on to the town map.
 static void go(int goal, bool map = false)
@@ -274,39 +319,51 @@ static void go(int goal, bool map = false)
 	int entry = 0;
 	n_bits = n_kept = 0;
 	way.state = way.NONE;
+	way.area = zone->area;
+	way.day = IRXME_VARIABLE(s16, TODAY);
+	way.scene = false;
+	Scene<0x76>::watch();
+	Scene<0x191>::watch();
+	Scene<0xD6>::watch();
+	const auto &doors = zone->doors;
 	for (u8 &e : elsewhere) e = 0;
 	while (room_now != goal) {
 		const int next = next_room(room_now, goal);
 		const Door *found = nullptr, *speaks = nullptr;
 		Result r{};
 		if (next < 0) { print("[qt] no way from %d to %d\n", room_now, goal); break; }
-		for (auto &d : doors) if (d.from == room_now && d.to_area == HERE && d.to == next && !elsewhere[&d - doors]) {
-			const int p = procedure_of(d.script);
-			if (p < 0) { print("[qt] no script %s\n", d.script); elsewhere[&d - doors] = 1; continue; }
+		for (auto &d : doors) if (d.from == room_now && d.to_area == zone->area && d.to == next && !elsewhere[&d - doors.first]) {
 			const int before = n_bits;
-			r = door_check(p);
-			print("[qt] %d to %d: %s says %d, %d %d %d\n", d.from, d.to, d.script, r.answer, r.area, r.room, r.entry);
-			if (r.answer == OPEN && r.area == HERE && r.room == next) { found = &d; break; }
+			r = door_check(d);
+			print("[qt] %d to %d: %s says %d, %d %d %d\n", d.from, d.to, d.script ? d.script : "(no script)", r.answer, r.area, r.room, r.entry);
+			if (r.answer == OPEN && r.area == zone->area && r.room == next) { found = &d; break; }
 			n_bits = before;
-			if (r.answer == OPEN) elsewhere[&d - doors] = 1; else if (!speaks) speaks = &d;
+			if (r.answer == OPEN || procedure_of(d.script) < 0) elsewhere[&d - doors.first] = 1; else if (!speaks) speaks = &d;
 		}
 		if (!found) {
 			if (!speaks) continue;                         // look for another way
 			way.goal = goal; way.map = map; way.room = room_now; way.to = next; way.door = speaks->script; way.quiet = 0;
 			way.state = way.AT_DOOR;
 			// The place at this door is where one arrives when coming through it from the other side.
-			for (auto &d : doors) if (d.from == next && d.to_area == HERE && d.to == room_now) { entry = d.entry; break; }
+			for (auto &d : doors) if (d.from == next && d.to_area == zone->area && d.to == room_now) { entry = d.entry; break; }
 			break;
 		}
 		n_kept = n_bits;
 		room_now = next; entry = r.entry;
+		if ((next != goal || map) && speaks_on_entering(next)) {
+			print("[qt] something happens in %d\n", next);
+			way.goal = goal; way.map = map; way.to = next; way.door = nullptr; way.quiet = 0;
+			way.state = way.ASKED;                             // get off here, and go on when it's over
+			break;
+		}
 	}
-	if (way.state != way.AT_DOOR && room_now != goal) return;
-	if (way.state != way.AT_DOOR && map) {
-		const int p = procedure_of(zone.to_map);
-		if (p < 0) { print("[qt] no script %s\n", zone.to_map); return; }
+	if (way.state == way.NONE && room_now != goal) return;
+	if (way.state == way.NONE && map) {
+		const char *const script = exit_from(goal).script;
+		const int p = procedure_of(script);
+		if (p < 0) { print("[qt] no script %s\n", script); return; }
 		const Result out = door_check(p);
-		print("[qt] map: %s says %d, %d %d\n", zone.to_map, out.answer, out.area, out.room);
+		print("[qt] map: %s says %d, %d %d\n", script, out.answer, out.area, out.room);
 		if (out.answer == OPEN && out.area == MAP) {
 			for (int i = 0; i < n_bits; i++) run(bits[i].on ? BIT_ON : BIT_OFF, (int)bits[i].bit);
 			run(FADE, 1, 0);
@@ -315,14 +372,14 @@ static void go(int goal, bool map = false)
 			return;
 		}
 		if (out.answer == BLOCKED) return;
-		way.goal = goal; way.map = false; way.room = goal; way.to = MAP; way.door = zone.to_map; way.quiet = 0;
+		way.goal = goal; way.map = false; way.room = goal; way.to = MAP; way.door = script; way.quiet = 0;
 		way.state = way.AT_DOOR;
 	}
 	for (int i = 0; i < n_kept; i++) run(bits[i].on ? BIT_ON : BIT_OFF, (int)bits[i].bit);
 	if (room_now == start) return;                           // the door is in this room: it speaks as soon as we let go
 	run(FADE, 2, 0);
 	run(FADE_SYNC);
-	run(CALL_FIELD, HERE, room_now, entry, 0);
+	run(CALL_FIELD, zone->area, room_now, entry, 0);
 }
 
 // ---- the title at the top ------------------------------------------------------------------------
@@ -354,31 +411,30 @@ static void menu()
 	if (!tutorial_seen) { run(MSG_HELP, (int)T_TUTORIAL); tutorial_seen = 1; }
 	const int here = run(FIELD_MINOR);
 	int hidden = 0, title = -1, option = 0;
-	for (int i = 0; i < zone.count; i++) {
-		const Place &p = zone.places[i];
-		if (p.room == here) title = T_TITLES + i;
+	for (auto &p : zone->places) {
+		if (p.room == here) title = T_TITLES + (&p - zone->places.first);
 		if (!p.option) continue;
 		if (p.room == here || (hide_unreachable && !reachable(p.room))) hidden |= 1 << option;
 		option++;
 	}
-	const int town_map = option;
-	if (hide_unreachable && !(zone.to_map && reachable(zone.outside))) hidden |= 1 << town_map;
+	const int town_map = zone->exits.count ? option : -1, outside = zone->exits.count ? exit_from(here).room : 0;
+	if (town_map >= 0 && hide_unreachable && !reachable(outside)) hidden |= 1 << town_map;
 	run(OPEN_MSG_WIN);
 	run(MSG, (int)T_WHERE_TO);
 	run(0xB7, 0);
 	if (title >= 0) show_title(title);
 	run(SEL_CHK_PAD, 6, CANCELLED);                          // Circle closes it
 	run(SEL_CHK_PAD, 8, SELECT);
-	run(SEL_CHK_PAD, 11, START);
+	if (!zone->shops) run(SEL_CHK_PAD, 11, START);
 	if (hidden) run(SET_MASK, hidden);
 	const int taken = run(SEL, (int)T_MENU);
 	if (title >= 0) { navi_close(); navi_clear(); }
 	run(CLOSE_MSG_WIN);
 	print("[qt] option %d, hidden %x\n", taken, hidden);
 	if (taken == START) return say(T_NO_SHOPS);
-	if (taken == town_map || taken == SELECT) return zone.to_map ? go(zone.outside, true) : say(T_NOT_HERE);
+	if (taken == town_map || taken == SELECT) return zone->exits.count ? go(outside, true) : say(T_NOT_HERE);
 	option = 0;
-	for (int i = 0; i < zone.count; i++) if (zone.places[i].option && option++ == taken) return go(zone.places[i].room);
+	for (auto &p : zone->places) if (p.option && option++ == taken) return go(p.room);
 }
 
 #ifdef QT_TEST
@@ -415,22 +471,40 @@ static int step()                                            // the function QT_
 	owner = nullptr;
 	return 1;
 }
+static unsigned char *texts_here()                           // nullptr: not a place we know
+{
+	const int now = IRXME_VARIABLE(int, AREA);
+	for (auto &k : known.list) if (k.zone->area == now) {
+		const char *name = first_name(area);                    // its script has to be there: "f007_001_init"
+		if (!starts(name, "f0") || name[2] != '0' + now / 10 || name[3] != '0' + now % 10) return nullptr;
+		zone = k.zone;
+		return k.texts;
+	}
+	return nullptr;
+}
 IRXME_EXPORT u32 my_start_script(int priority, u32 file, int procedure)
 {
 	if (file != area && starts(first_name(file), "f0")) { area = file; print("[qt] area script %x: %s\n", file, first_name(file)); }
 #ifdef QT_TEST
-	if (jump && file == IRXME_VARIABLE(u32, FIELD_SCRIPT)) return start_script(priority, reinterpret_cast<u32>(texts.data), 0);
+	if (jump && file == IRXME_VARIABLE(u32, FIELD_SCRIPT)) return start_script(priority, reinterpret_cast<u32>(texts<dorm>.data), 0);
 #endif
-	if (file == IRXME_VARIABLE(u32, FIELD_SCRIPT) && procedure == 2 && IRXME_VARIABLE(int, 0x0095AFC0) == HERE && starts(first_name(area), "f007")) {
-		const int room = IRXME_VARIABLE(int, 0x0095AFC4);
+	unsigned char *const ours = file == IRXME_VARIABLE(u32, FIELD_SCRIPT) && procedure == 2 ? texts_here() : nullptr;
+	if (ours) {
+		const int room = IRXME_VARIABLE(int, ROOM);
+		if (way.area != zone->area) way.state = way.NONE;
 		if (way.state == way.AT_DOOR && room == way.room) {
 			way.state = way.to == MAP ? way.NONE : way.ASKED; way.quiet = 0;             // nothing comes after the map
 			print("[qt] at the door: %s\n", way.door);
 			return start_script(priority, area, procedure_of(way.door));
 		}
 		// The player is in control again after the door had its say. In the next room: go on. Still here: it was a no.
-		if (way.state != way.NONE) way.state = way.state == way.ASKED && room == way.to ? way.THROUGH : way.STAYED;
-		return start_script(priority, reinterpret_cast<u32>(texts.data), 0);
+		// After a scene or on another day one doesn't want to go on.
+		if (way.state != way.NONE) {
+			const bool over = way.scene || way.day != IRXME_VARIABLE(s16, TODAY);
+			print("[qt] in control again in %d, scene %d, same day %d\n", room, way.scene, way.day == IRXME_VARIABLE(s16, TODAY));
+			way.state = way.state == way.ASKED && room == way.to && !over ? way.THROUGH : way.STAYED;
+		}
+		return start_script(priority, reinterpret_cast<u32>(ours), 0);
 	}
 	return start_script(priority, file, procedure);
 }
@@ -441,8 +515,9 @@ IRXME_EXPORT void my_read_pads()
 	read_pads();
 	if (way.state != way.AT_DOOR && way.state != way.ASKED) return;
 	if (IRXME_VARIABLE(u32, SCRIPTS)) { way.quiet = 0; return; }              // the door is talking, or a scene is running
-	if (++way.quiet > 1800) way.state = way.NONE;                            // something else happened
-	else if (way.quiet > 5 && way.quiet % 4 == 0) IRXME_VARIABLE(u16, PRESSED) |= SQUARE;
+	const int now = IRXME_VARIABLE(int, AREA);                             // none while the game turns day into night
+	if (++way.quiet > 1800 || (now != way.area && now > 0 && now < 255 && way.quiet > 30)) way.state = way.NONE;      // something else happened
+	else if (now == way.area && way.quiet > 5 && way.quiet % 4 == 0) IRXME_VARIABLE(u16, PRESSED) |= SQUARE;
 }
 
 // The script function we use, one that the game doesn't have.

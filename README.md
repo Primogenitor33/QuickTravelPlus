@@ -1,7 +1,9 @@
 # Quick Travel+ without script files (prototype)
 
 Quick Travel+ for Persona 3 FES as one plugin for [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me): no custom `FIELD.BF` or
-`LMAP.BF`, no FlowScript, no pnach. **Only the dorm has a menu so far.**
+`LMAP.BF`, no FlowScript, no pnach. **Square works in** the dorm, Gekkoukan High, Paulownia Mall, Iwatodai
+Station, Port Island Station, Naganaki Shrine and the inn in Kyoto. Still missing: shops and other facilities, the rooms of a place you pick
+on the town map, Tartarus, Yakushima, Moonlight Bridge and The Answer.
 The full mod is on the `main` branch and the tag `v6.1`.
 
 Quick Travel+ is by Primogenitor, RVRZERO, vim, Alexankitty, teolicht and Tekka. GPL-3.0.
@@ -12,7 +14,10 @@ The game does. The plugin reads the game's own script for each door on the way. 
 At the first one that has something to say, you are put at that door and the game runs its script there. If you answer yes and
 get through, the trip goes on.
 
-"Town Map" in the menu, or Select while it is open, works the same way: out through the front door, then to the game's own map.
+Rooms on the way count too. If something happens when you enter one, like an invitation to Tartarus in the lounge, you get off
+there. After a few words the trip goes on. It ends if a real scene plays, if you leave for Tartarus, or if a new day begins.
+
+"Town Map" in the menu, or Select while it is open, works the same way: to the exit of the area, then to the game's own map.
 
 ## Install
 
@@ -59,7 +64,7 @@ With the PS2-IRX-ME toolchain, in its repository:
 | `ee/places.hpp` | all places and texts. Translate or add places here |
 | `ee/menu.cpp` | the menu, and what the doors say |
 | `ee/script_file.hpp` | turns the texts into the game's format while compiling |
-| `ee/routes_dorm.hpp` | the doors of the dorm. `tools/routes.cpp` makes it from the game's files |
+| `ee/routes_*.hpp` | the doors of each area. `tools/routes.cpp` makes them from the game's files |
 | `ee/patches.cpp` | scrolling menus, Square everywhere |
 | `ee/p3settings.hpp` | from Mod Settings, unchanged |
 | `main.cpp` | puts it all into main RAM |
