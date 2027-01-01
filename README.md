@@ -1,7 +1,7 @@
 # Quick Travel+ without script files (prototype)
 
 Quick Travel+ for Persona 3 FES as one plugin for [PS2-IRX-ME](https://github.com/Primogenitor33/ps2-irx-me): no custom `FIELD.BF` or
-`LMAP.BF`, no FlowScript, no pnach. **Only the dorm has a menu so far**, and "Town Map" in it does nothing yet.
+`LMAP.BF`, no FlowScript, no pnach. **Only the dorm has a menu so far.**
 The full mod is on the `main` branch and the tag `v6.1`.
 
 Quick Travel+ is by Primogenitor, RVRZERO, vim, Alexankitty, teolicht and Tekka. GPL-3.0.
@@ -11,6 +11,8 @@ Quick Travel+ is by Primogenitor, RVRZERO, vim, Alexankitty, teolicht and Tekka.
 The game does. The plugin reads the game's own script for each door on the way. A door that would just let you through is passed.
 At the first one that has something to say, you are put at that door and the game runs its script there. If you answer yes and
 get through, the trip goes on.
+
+"Town Map" in the menu, or Select while it is open, works the same way: out through the front door, then to the game's own map.
 
 ## Install
 

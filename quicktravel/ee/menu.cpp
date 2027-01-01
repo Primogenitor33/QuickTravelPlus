@@ -118,6 +118,7 @@ template <class... A> static int run(int number, A... a) { const int values[] = 
 
 // ---- reading a door's script without running it --------------------------------------------------
 enum Answer { BLOCKED, SPEAKS, OPEN };
+constexpr int MAP = -1;                                     // as the area of a Result: room is the number of the town map then
 struct Result { Answer answer; int area, room, entry; };
 static struct { short bit, on; } bits[64];                   // changed on the way, not yet in the game
 static int n_bits, n_kept;
@@ -193,6 +194,7 @@ static Result door_check(int procedure, bool maybe = false, int answers = 0)
 				if (n == SEL) { returned = answers & 1; answers >>= 1; }
 				break;
 			case DOOR_MOVES: for (int i = 0; i < 5; i++) pop(); break;
+			case CALL_MAP: return { OPEN, MAP, pop(), 0 };
 			case CALL_FIELD: { Result r{ OPEN, pop(), pop(), pop() }; pop(); return r; }
 			// these only tell something
 			case FIELD_MAJOR: case MONTH: case DAY: case WEEKDAY: case TIME_OF_DAY: case TIME_SPAN: case 0x8A: case 0xC1: case 0xC9: case 0xD1: case 0xD4:
@@ -262,9 +264,10 @@ static bool reachable(int goal)
 	}
 	return true;
 }
-static struct { int goal, room, to; const char *door; enum { NONE, AT_DOOR, ASKED, THROUGH, STAYED } state; int quiet; } way;
+static struct { int goal, room, to; bool map; const char *door; enum { NONE, AT_DOOR, ASKED, THROUGH, STAYED } state; int quiet; } way;
 
-static void go(int goal)
+// map: from there on to the town map.
+static void go(int goal, bool map = false)
 {
 	room_now = run(FIELD_MINOR);
 	const int start = room_now;
@@ -289,7 +292,7 @@ static void go(int goal)
 		}
 		if (!found) {
 			if (!speaks) continue;                         // look for another way
-			way.goal = goal; way.room = room_now; way.to = next; way.door = speaks->script; way.quiet = 0;
+			way.goal = goal; way.map = map; way.room = room_now; way.to = next; way.door = speaks->script; way.quiet = 0;
 			way.state = way.AT_DOOR;
 			// The place at this door is where one arrives when coming through it from the other side.
 			for (auto &d : doors) if (d.from == next && d.to_area == HERE && d.to == room_now) { entry = d.entry; break; }
@@ -299,6 +302,22 @@ static void go(int goal)
 		room_now = next; entry = r.entry;
 	}
 	if (way.state != way.AT_DOOR && room_now != goal) return;
+	if (way.state != way.AT_DOOR && map) {
+		const int p = procedure_of(zone.to_map);
+		if (p < 0) { print("[qt] no script %s\n", zone.to_map); return; }
+		const Result out = door_check(p);
+		print("[qt] map: %s says %d, %d %d\n", zone.to_map, out.answer, out.area, out.room);
+		if (out.answer == OPEN && out.area == MAP) {
+			for (int i = 0; i < n_bits; i++) run(bits[i].on ? BIT_ON : BIT_OFF, (int)bits[i].bit);
+			run(FADE, 1, 0);
+			run(FADE_SYNC);
+			run(CALL_MAP, out.room);
+			return;
+		}
+		if (out.answer == BLOCKED) return;
+		way.goal = goal; way.map = false; way.room = goal; way.to = MAP; way.door = zone.to_map; way.quiet = 0;
+		way.state = way.AT_DOOR;
+	}
 	for (int i = 0; i < n_kept; i++) run(bits[i].on ? BIT_ON : BIT_OFF, (int)bits[i].bit);
 	if (room_now == start) return;                           // the door is in this room: it speaks as soon as we let go
 	run(FADE, 2, 0);
@@ -322,6 +341,7 @@ static void menu()
 		option++;
 	}
 	const int town_map = option;
+	if (hide_unreachable && !(zone.to_map && reachable(zone.outside))) hidden |= 1 << town_map;
 	run(OPEN_MSG_WIN);
 	run(MSG, (int)T_WHERE_TO);
 	run(0xB7, 0);
@@ -335,7 +355,7 @@ static void menu()
 	run(CLOSE_MSG_WIN);
 	print("[qt] option %d, hidden %x\n", taken, hidden);
 	if (taken == START) return say(T_NO_SHOPS);
-	if (taken == town_map || taken == SELECT) return say(T_NOT_HERE);           // comes later
+	if (taken == town_map || taken == SELECT) return zone.to_map ? go(zone.outside, true) : say(T_NOT_HERE);
 	option = 0;
 	for (int i = 0; i < zone.count; i++) if (zone.places[i].option && option++ == taken) return go(zone.places[i].room);
 }
@@ -350,7 +370,7 @@ extern "C" void flow_begins()
 #ifdef QT_TEST
 	if (jump) { const u32 to = jump; jump = 0; run(FADE, 2, 0); run(FADE_SYNC); run(CALL_FIELD, (int)(to >> 8), (int)(to & 255), 0, 0); } else
 #endif
-	if (way.state == way.THROUGH) { way.state = way.NONE; if (way.to != way.goal) go(way.goal); }
+	if (way.state == way.THROUGH) { way.state = way.NONE; if (way.to != way.goal || way.map) go(way.goal, way.map); }
 	else if (way.state == way.STAYED) way.state = way.NONE;
 	else menu();
 	finished = true;
@@ -383,7 +403,7 @@ IRXME_EXPORT u32 my_start_script(int priority, u32 file, int procedure)
 	if (file == IRXME_VARIABLE(u32, FIELD_SCRIPT) && procedure == 2 && IRXME_VARIABLE(int, 0x0095AFC0) == HERE && starts(first_name(area), "f007")) {
 		const int room = IRXME_VARIABLE(int, 0x0095AFC4);
 		if (way.state == way.AT_DOOR && room == way.room) {
-			way.state = way.ASKED; way.quiet = 0;
+			way.state = way.to == MAP ? way.NONE : way.ASKED; way.quiet = 0;             // nothing comes after the map
 			print("[qt] at the door: %s\n", way.door);
 			return start_script(priority, area, procedure_of(way.door));
 		}

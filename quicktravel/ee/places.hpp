@@ -12,6 +12,8 @@ struct Zone {
 	const char *name;                           // at the top, above the title of the room
 	const Place *places;
 	int count;
+	int outside;                                // the room where the town map begins
+	const char *to_map;                         // the game's script there that opens it; nullptr: this zone has no map
 };
 
 inline constexpr const char *WHERE_TO = "> Where would you like to go?";
@@ -36,4 +38,4 @@ inline constexpr Place dorm_places[] = {        // in the order of the menu
 	{ 14, nullptr,                "Shinji's Room" },
 	{ 15, nullptr,                "Vacant Room" },
 };
-inline constexpr Zone dorm = { 7, "Iwatodai Dorm", dorm_places, sizeof(dorm_places) / sizeof(*dorm_places) };
+inline constexpr Zone dorm = { 7, "Iwatodai Dorm", dorm_places, sizeof(dorm_places) / sizeof(*dorm_places), 9, "get_out_here" };
