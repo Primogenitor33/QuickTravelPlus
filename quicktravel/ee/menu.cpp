@@ -575,6 +575,25 @@ static unsigned portable_view(const Portable &p, int room)
 	}
 	return shown;
 }
+// The game's box for options has four rows. It is made of eight pieces, a shadow for each, and the two on each side can be stretched upwards.
+extern "C" int msg_rows;
+static void select_rows(int rows)
+{
+	constexpr int ROWS = 4, MOST = 8, HEIGHT = 25, TOP = 225, SIDE = 255, SIDE_HEIGHT = 38;
+	rows = rows < ROWS ? ROWS : rows > MOST ? MOST : rows;
+	const int more = HEIGHT * (rows - ROWS), upper = SIDE_HEIGHT + more / 2, lower = SIDE_HEIGHT + more - more / 2;
+	struct Point { s16 x, y; };
+	Point *const pieces = reinterpret_cast<Point *>(0x006A2080);  // corners: left top, bottom, right top, bottom. Sides: left upper, lower, right upper, lower
+	pieces[0].y = pieces[2].y = TOP - more;
+	pieces[4].y = pieces[6].y = SIDE - more;
+	pieces[5].y = pieces[7].y = SIDE - more + upper;
+	const u32 pictures = IRXME_VARIABLE(u32, 0x007CE654);
+	if (!pictures) return;
+	constexpr int SIDES[] = { 12, 13, 14, 15, 24, 25, 26, 27 };
+	for (const int n : SIDES)                                  // 128 bytes each. At 118 a height to use instead of its own, 0: none
+		*reinterpret_cast<s16 *>(*reinterpret_cast<u32 *>(pictures + 388) + 128 * n + 118) = more ? (n & 1 ? lower : upper) : 0;
+	msg_rows = rows;
+}
 static void portable_menu(const Portable &p)
 {
 	constexpr int CANCELLED = 99, SELECT = 30;
@@ -591,8 +610,8 @@ static void portable_menu(const Portable &p)
 		if (i.shop ? !open_now(*i.shop) : !reachable(i.room == TO_MAP ? outside : i.room)) shown &= ~(1u << n);
 	}
 	const int hidden = ~shown & ((1u << p.items.count) - 1);
-	int title = -1;
-	for (auto &q : zone->places) if (q.room == here) title = T_TITLES + (&q - zone->places.first);
+	int title = -1;                                            // P3P has nothing at the top left
+	if (menu_style == PORTABLE_PLUS) for (auto &q : zone->places) if (q.room == here) title = T_TITLES + (&q - zone->places.first);
 	run(OPEN_MSG_WIN);
 	run(MSG, (int)(menu_style == PORTABLE_PLUS ? T_WHERE_TO : will_you ? T_WILL_YOU : T_WANT_TO));
 	run(0xB7, 0);
@@ -600,9 +619,13 @@ static void portable_menu(const Portable &p)
 	run(SEL_CHK_PAD, 6, CANCELLED);
 	if (menu_style == PORTABLE_PLUS && zone->exits.count) run(SEL_CHK_PAD, 8, SELECT);
 	if (hidden) run(SET_MASK, hidden);
+	int options = 1;                                           // Cancel
+	for (unsigned bits = shown; bits; bits >>= 1) options += bits & 1;
+	if (menu_style == PORTABLE) select_rows(options);          // P3P shows them all at once
 	const int taken = run(SEL, (int)T_PORTABLE);
 	if (title >= 0) { navi_close(); navi_clear(); }
 	run(CLOSE_MSG_WIN);
+	select_rows(4);
 	print("[qt] portable: %d, hidden %x\n", taken, hidden);
 	if (taken == SELECT) return go(outside, true);
 	if (taken < 0 || taken >= p.items.count) return;

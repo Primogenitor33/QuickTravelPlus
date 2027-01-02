@@ -62,12 +62,12 @@ In the game: **Config** in the camp menu or the main menu, then **R1**, then Qui
 
 **Menu Style**
 - Plus: the menu of Quick Travel+. The default.
-- Portable: the names, the order and the choice of places of Persona 3 Portable's own Square menu. It leaves some places out, as P3P does, and the town map goes straight to the entrance. "Hide Unreachable Places" does nothing here. The question above the list, and what you read where P3P allows no travel, are P3P's too.
+- Portable: the names, the order and the choice of places of Persona 3 Portable's own Square menu. It leaves some places out, as P3P does, and the town map goes straight to the entrance. "Hide Unreachable Places" does nothing here. The question above the list, and what you read where P3P allows no travel, are P3P's too, and there is no logo and place name at the top left. The box is as high as the list, so nothing scrolls.
 - Portable+: the same menu, but every place in it is listed. The town map asks which room, as in Plus.
 
 In every style there is no menu in the school on the night before the Dark Hour when you have to hurry: Yukari says so instead, as in P3P.
 
-Only the menu is different, in the game's usual window. Yakushima, the bridge and The Answer have no such menu in P3P and keep the one of Plus.
+Only the menu is different. Yakushima, the bridge and The Answer have no such menu in P3P and keep the one of Plus.
 
 The buttons are explained once in each playthrough, when you first open the menu. Mod Settings remembers that, too.
 

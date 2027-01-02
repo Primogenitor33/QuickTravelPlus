@@ -16,7 +16,7 @@ msg_open:
 msg_input:
 	lui   $2, %hi(msg_line_count)
 	lw $4, %lo(msg_line_count)($2)
-	addiu $5,$0,4
+	lw $5, %lo(msg_rows)($2)
 	addiu $6, $2, %lo(msg_top_line)
 	addiu $7, $2, %lo(msg_cursor)
 	jal 0x11abd0
@@ -48,6 +48,10 @@ msg_clamp_lines:
 	beq $2,$0,L9d2cf4
 	nop
 	addiu $3,$0,4
+	lui   $7, %hi(msg_rows)           # more rows: the first one is higher up
+	lw $7, %lo(msg_rows)($7)
+	subu $7,$7,$3
+	subu $5,$5,$7
 L9d2cf4:
 	addiu $2,$0,4
 	j 0x3a81a4
@@ -72,7 +76,9 @@ L9d2d64:
 	bne $30,$25,L9d2d5c
 	nop
 L9d2d6c:
-	addiu $25,$0,5
+	lui   $25, %hi(msg_rows)
+	lw $25, %lo(msg_rows)($25)
+	addiu $25,$25,1
 	j 0x3b16a0
 	nop
 
@@ -111,16 +117,13 @@ msg_line_y:
 	slt $2,$2,$3
 	beq $2,$0,L9d2f34
 	nop
-	addiu $2,$0,4
-	beq $2,$25,L9d2f38
-	addiu $22,$0,1928
-	addiu $2,$0,3
-	beq $2,$25,L9d2f38
-	addiu $22,$0,2128
-	addiu $2,$0,2
-	beq $2,$25,L9d2f38
-	addiu $22,$0,2328
-	addiu $22,$0,2528
+	sll $2,$25,3                      # y = 2728 - 200 * rows that are left, with this one
+	sll $3,$25,6
+	addu $2,$2,$3
+	sll $3,$3,1
+	addu $2,$2,$3
+	addiu $22,$0,2728
+	subu $22,$22,$2
 	beq $0,$0,L9d2f38
 	nop
 L9d2f34:
@@ -130,7 +133,8 @@ L9d2f38:
 	nop
 
 menu_wrap:
-	addiu $8,$0,4
+	lui   $8, %hi(msg_rows)
+	lw $8, %lo(msg_rows)($8)
 	bne $20,$8,L9d2f84
 	nop
 	j 0x11b070
@@ -148,8 +152,8 @@ msg_draw_scrollbar:
 	jal 0x115980
 	nop
 	lui   $3, %hi(msg_line_count)
+	lw $4, %lo(msg_rows)($3)
 	lw $3, %lo(msg_line_count)($3)
-	addiu $4,$0,4
 	slt $3,$4,$3
 	beq $3,$0,L9d3584
 	nop
@@ -265,11 +269,13 @@ L9d3584:
 	nop
 
 	.data
-	.balign 16                     # one %hi serves all four
+	.balign 32                     # one %hi serves all five
 msg_line_count:	.word 0
 msg_top_line:	.word 0
 msg_cursor:	.word 0
 msg_started:	.word 0
+	.globl msg_rows
+msg_rows:	.word 4                # options one can see at once, see select_rows() in menu.cpp
 	.text
 )");
 
